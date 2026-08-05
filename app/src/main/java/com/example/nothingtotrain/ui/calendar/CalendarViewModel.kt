@@ -2,11 +2,11 @@ package com.example.nothingtotrain.ui.calendar
 
 import androidx.lifecycle.ViewModel
 import com.example.nothingtotrain.data.repository.WorkoutRepository
+import com.example.nothingtotrain.domain.model.DayWorkoutSummary
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -34,9 +34,8 @@ class CalendarViewModel(private val repository: WorkoutRepository) : ViewModel()
     fun pageIndexOf(date: LocalDate): Int =
         ChronoUnit.WEEKS.between(WEEK_EPOCH, mondayOf(date)).toInt()
 
-    fun workoutDatesFlow(weekStart: LocalDate): Flow<Set<LocalDate>> =
-        repository.observeWorkoutsInRange(weekStart, weekStart.plusDays(6))
-            .map { workouts -> workouts.map { it.date }.toSet() }
+    fun weekSummariesFlow(weekStart: LocalDate): Flow<List<DayWorkoutSummary>> =
+        repository.observeWeekSummaries(weekStart, weekStart.plusDays(6))
 
     private fun mondayOf(date: LocalDate): LocalDate =
         date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))

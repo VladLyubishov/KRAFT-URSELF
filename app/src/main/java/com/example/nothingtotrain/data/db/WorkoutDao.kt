@@ -6,6 +6,12 @@ import androidx.room.Query
 import com.example.nothingtotrain.data.entity.WorkoutEntity
 import kotlinx.coroutines.flow.Flow
 
+data class WorkoutVolumeRow(
+    val date: Long,
+    val categoryName: String,
+    val totalVolume: Double
+)
+
 @Dao
 interface WorkoutDao {
 
@@ -15,8 +21,33 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts WHERE date = :date LIMIT 1")
     suspend fun getByDate(date: Long): WorkoutEntity?
 
-    @Query("SELECT * FROM workouts WHERE date BETWEEN :startDate AND :endDate")
-    fun observeInRange(startDate: Long, endDate: Long): Flow<List<WorkoutEntity>>
+    @Query(
+        """
+        SELECT w.date AS date, w.categoryName AS categoryName,
+               COALESCE(SUM(g.setsCount * g.reps * g.weight), 0.0) AS totalVolume
+        FROM workouts w
+        LEFT JOIN planned_exercises e ON e.workoutId = w.id
+        LEFT JOIN planned_set_groups g ON g.plannedExerciseId = e.id
+        WHERE w.date BETWEEN :startDate AND :endDate
+        GROUP BY w.id
+        """
+    )
+    fun observeVolumesInRange(startDate: Long, endDate: Long): Flow<List<WorkoutVolumeRow>>
+
+    @Query(
+        """
+        SELECT w.date AS date, w.categoryName AS categoryName,
+               COALESCE(SUM(g.setsCount * g.reps * g.weight), 0.0) AS totalVolume
+        FROM workouts w
+        LEFT JOIN planned_exercises e ON e.workoutId = w.id
+        LEFT JOIN planned_set_groups g ON g.plannedExerciseId = e.id
+        WHERE w.categoryName = :categoryName AND w.date < :beforeDate
+        GROUP BY w.id
+        ORDER BY w.date DESC
+        LIMIT 1
+        """
+    )
+    suspend fun getPreviousVolumeByCategory(categoryName: String, beforeDate: Long): WorkoutVolumeRow?
 
     @Query("SELECT * FROM workouts WHERE id = :id")
     fun observeById(id: Long): Flow<WorkoutEntity?>
