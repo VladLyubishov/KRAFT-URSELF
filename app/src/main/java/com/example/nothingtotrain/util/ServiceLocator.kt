@@ -1,0 +1,20 @@
+package com.example.nothingtotrain.util
+
+import android.content.Context
+import com.example.nothingtotrain.data.db.AppDatabase
+import com.example.nothingtotrain.data.repository.WorkoutRepository
+import com.example.nothingtotrain.data.repository.WorkoutRepositoryImpl
+
+class ServiceLocator(context: Context) {
+
+    private val database: AppDatabase by lazy { AppDatabase.getInstance(context) }
+
+    val workoutRepository: WorkoutRepository by lazy {
+        WorkoutRepositoryImpl(
+            workoutDao = database.workoutDao(),
+            plannedExerciseDao = database.plannedExerciseDao(),
+            plannedSetGroupDao = database.plannedSetGroupDao(),
+            exerciseSessionDao = database.exerciseSessionDao()
+        )
+    }
+}

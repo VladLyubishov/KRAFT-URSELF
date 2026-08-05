@@ -1,0 +1,95 @@
+package com.example.nothingtotrain.ui.calendar
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val HEADER_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy")
+private const val MILLIS_PER_DAY = 86_400_000L
+
+@Composable
+fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit) {
+    val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
+    val pagerState = rememberPagerState(initialPage = viewModel.todayPageIndex) { CalendarViewModel.PAGE_COUNT }
+    val scope = rememberCoroutineScope()
+    var showDatePicker by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp)
+    ) {
+        Text(text = "Тренировки", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = selectedDate.format(HEADER_DATE_FORMATTER),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.clickable { showDatePicker = true }
+        )
+        Spacer(Modifier.height(4.dp))
+        if (pagerState.currentPage != viewModel.todayPageIndex) {
+            TextButton(onClick = {
+                viewModel.returnToToday()
+                scope.launch { pagerState.animateScrollToPage(viewModel.todayPageIndex) }
+            }) {
+                Text("Вернуться к текущей дате")
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalPager(state = pagerState) { page ->
+            val weekStart = viewModel.weekStartOf(page)
+            val markedDates by remember(weekStart) { viewModel.workoutDatesFlow(weekStart) }
+                .collectAsStateWithLifecycle(initialValue = emptySet())
+            WeekRow(weekStart = weekStart, markedDates = markedDates, onDayClick = onDayClick)
+        }
+    }
+
+    if (showDatePicker) {
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = selectedDate.toEpochDay() * MILLIS_PER_DAY
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val millis = datePickerState.selectedDateMillis
+                    if (millis != null) {
+                        val picked = LocalDate.ofEpochDay(millis / MILLIS_PER_DAY)
+                        viewModel.selectDate(picked)
+                        scope.launch { pagerState.animateScrollToPage(viewModel.pageIndexOf(picked)) }
+                    }
+                    showDatePicker = false
+                }) { Text("Ок") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) { Text("Отмена") }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+}
