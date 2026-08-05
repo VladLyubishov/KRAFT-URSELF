@@ -30,6 +30,7 @@ data class ExerciseDraftUi(
 
 data class DayPlanUiState(
     val categorySuggestions: List<String> = emptyList(),
+    val exerciseSuggestions: List<String> = emptyList(),
     val categoryName: String = "",
     val workout: Workout? = null,
     val exercises: List<ExerciseDraftUi> = emptyList(),
@@ -52,6 +53,11 @@ class DayPlanViewModel(
         viewModelScope.launch {
             repository.observeCategorySuggestions().collect { suggestions ->
                 _uiState.update { it.copy(categorySuggestions = suggestions) }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeExerciseSuggestions().collect { suggestions ->
+                _uiState.update { it.copy(exerciseSuggestions = suggestions) }
             }
         }
         viewModelScope.launch {
@@ -99,6 +105,17 @@ class DayPlanViewModel(
 
     fun removeExercise(key: Long) {
         _uiState.update { state -> state.copy(exercises = state.exercises.filterNot { it.key == key }) }
+    }
+
+    fun moveExercise(fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val exercises = state.exercises
+            if (fromIndex == toIndex || fromIndex !in exercises.indices || toIndex !in exercises.indices) {
+                return@update state
+            }
+            val reordered = exercises.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            state.copy(exercises = reordered)
+        }
     }
 
     fun updateExerciseName(key: Long, name: String) {
