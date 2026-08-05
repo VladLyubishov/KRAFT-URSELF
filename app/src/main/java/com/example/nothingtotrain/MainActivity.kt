@@ -8,8 +8,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
 import androidx.compose.ui.Modifier
 import com.example.nothingtotrain.ui.navigation.NothingToTrainNavGraph
 import com.example.nothingtotrain.ui.theme.NothingToTrainTheme
@@ -31,14 +29,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             NothingToTrainTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    NothingToTrainNavGraph(
-                        serviceLocator = serviceLocator,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                    )
-                }
+                NothingToTrainNavGraph(
+                    serviceLocator = serviceLocator,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

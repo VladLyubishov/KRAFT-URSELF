@@ -22,8 +22,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.nothingtotrain.ui.theme.AmberPrimary
+import com.example.nothingtotrain.ui.theme.CyanAccent
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -43,11 +46,17 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        Text(text = "Тренировки", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = "ТРЕНИРОВКИ",
+            style = MaterialTheme.typography.headlineSmall,
+            color = AmberPrimary,
+            fontWeight = FontWeight.ExtraBold
+        )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = selectedDate.format(HEADER_DATE_FORMATTER),
-            style = MaterialTheme.typography.titleMedium,
+            text = selectedDate.format(HEADER_DATE_FORMATTER).uppercase(),
+            style = MaterialTheme.typography.labelLarge,
+            color = CyanAccent,
             modifier = Modifier.clickable { showDatePicker = true }
         )
         Spacer(Modifier.height(8.dp))

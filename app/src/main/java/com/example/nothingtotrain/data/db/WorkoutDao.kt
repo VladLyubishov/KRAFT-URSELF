@@ -55,9 +55,6 @@ interface WorkoutDao {
     @Query("UPDATE workouts SET categoryName = :categoryName WHERE id = :id")
     suspend fun updateCategoryName(id: Long, categoryName: String)
 
-    @Query("SELECT DISTINCT categoryName FROM workouts WHERE categoryName != '' ORDER BY categoryName")
-    fun observeDistinctCategoryNames(): Flow<List<String>>
-
     @Query("UPDATE workouts SET status = :status, startedAt = :startedAt WHERE id = :id")
     suspend fun start(id: Long, status: String, startedAt: Long)
 

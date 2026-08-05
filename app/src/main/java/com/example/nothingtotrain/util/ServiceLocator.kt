@@ -14,7 +14,9 @@ class ServiceLocator(context: Context) {
             workoutDao = database.workoutDao(),
             plannedExerciseDao = database.plannedExerciseDao(),
             plannedSetGroupDao = database.plannedSetGroupDao(),
-            exerciseSessionDao = database.exerciseSessionDao()
+            exerciseSessionDao = database.exerciseSessionDao(),
+            categoryDao = database.categoryDao(),
+            exerciseCatalogDao = database.exerciseCatalogDao()
         )
     }
 }

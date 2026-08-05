@@ -22,15 +22,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.nothingtotrain.domain.model.DayWorkoutSummary
+import com.example.nothingtotrain.ui.theme.AmberPrimary
+import com.example.nothingtotrain.ui.theme.GreenSuccess
+import com.example.nothingtotrain.ui.theme.RedDanger
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.roundToLong
-
-private val POSITIVE_DELTA_COLOR = Color(0xFF2E7D32)
-private val NEGATIVE_DELTA_COLOR = Color(0xFFC62828)
 
 @Composable
 fun WeekTable(
@@ -53,7 +53,7 @@ fun WeekTable(
 
 @Composable
 private fun DayTableRow(summary: DayWorkoutSummary, isToday: Boolean, onClick: () -> Unit) {
-    val background = if (isToday) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+    val background = if (isToday) AmberPrimary.copy(alpha = 0.12f) else Color.Transparent
 
     Row(
         modifier = Modifier
@@ -71,7 +71,8 @@ private fun DayTableRow(summary: DayWorkoutSummary, isToday: Boolean, onClick: (
             Text(
                 text = summary.date.dayOfMonth.toString(),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.Bold,
+                color = if (isToday) AmberPrimary else MaterialTheme.colorScheme.onSurface
             )
             Text(
                 text = summary.date.month.shortLabel(),
@@ -125,8 +126,8 @@ private fun DeltaText(summary: DayWorkoutSummary) {
     }
     val delta = summary.totalVolume - previous
     val color = when {
-        delta > 0 -> POSITIVE_DELTA_COLOR
-        delta < 0 -> NEGATIVE_DELTA_COLOR
+        delta > 0 -> GreenSuccess
+        delta < 0 -> RedDanger
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val sign = if (delta > 0) "+" else ""
