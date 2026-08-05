@@ -30,6 +30,7 @@ data class ExerciseDraftUi(
 
 data class DayPlanUiState(
     val categorySuggestions: List<String> = emptyList(),
+    val exerciseSuggestions: List<String> = emptyList(),
     val categoryName: String = "",
     val workout: Workout? = null,
     val exercises: List<ExerciseDraftUi> = emptyList(),
@@ -52,6 +53,11 @@ class DayPlanViewModel(
         viewModelScope.launch {
             repository.observeCategorySuggestions().collect { suggestions ->
                 _uiState.update { it.copy(categorySuggestions = suggestions) }
+            }
+        }
+        viewModelScope.launch {
+            repository.observeExerciseSuggestions().collect { suggestions ->
+                _uiState.update { it.copy(exerciseSuggestions = suggestions) }
             }
         }
         viewModelScope.launch {

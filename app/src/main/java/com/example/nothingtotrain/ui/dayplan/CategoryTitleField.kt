@@ -7,6 +7,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -14,6 +15,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import com.example.nothingtotrain.ui.theme.AmberPrimary
+import com.example.nothingtotrain.ui.theme.BorderSubtle
 
 @Composable
 fun CategoryTitleField(
@@ -25,8 +29,9 @@ fun CategoryTitleField(
 ) {
     if (!isEditing) {
         Text(
-            text = categoryName.ifBlank { "Без названия" },
+            text = categoryName.ifBlank { "Без названия" }.uppercase(),
             style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
             modifier = modifier
         )
         return
@@ -41,6 +46,11 @@ fun CategoryTitleField(
             label = { Text("Название тренировки") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = AmberPrimary,
+                unfocusedBorderColor = BorderSubtle,
+                cursorColor = AmberPrimary
+            ),
             trailingIcon = {
                 if (suggestions.isNotEmpty()) {
                     IconButton(onClick = { expanded = true }) { Text("▾") }

@@ -18,10 +18,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.nothingtotrain.domain.usecase.WorkoutTimeFormatter
 import com.example.nothingtotrain.service.WorkoutTimerService
+import com.example.nothingtotrain.ui.theme.AmberPrimary
+import com.example.nothingtotrain.ui.theme.GreenSuccess
 
 @Composable
 fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
@@ -38,15 +41,23 @@ fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        Text("Тренировка", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            text = "ТРЕНИРОВКА",
+            style = MaterialTheme.typography.headlineSmall,
+            color = AmberPrimary,
+            fontWeight = FontWeight.ExtraBold
+        )
         Spacer(Modifier.height(4.dp))
-        Text(WorkoutTimeFormatter.format(state.elapsedMs), style = MaterialTheme.typography.displaySmall)
+        Text(
+            WorkoutTimeFormatter.format(state.elapsedMs),
+            style = MaterialTheme.typography.displaySmall
+        )
         Spacer(Modifier.height(16.dp))
         if (state.allCompleted) {
             Text(
-                text = "Тренировка завершена!",
+                text = "ТРЕНИРОВКА ЗАВЕРШЕНА!",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary
+                color = GreenSuccess
             )
             Spacer(Modifier.height(8.dp))
         }
