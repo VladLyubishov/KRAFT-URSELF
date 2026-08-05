@@ -1,5 +1,6 @@
 package com.example.nothingtotrain.data.repository
 
+import com.example.nothingtotrain.domain.model.DayWorkoutSummary
 import com.example.nothingtotrain.domain.model.ExerciseSession
 import com.example.nothingtotrain.domain.model.PlannedExercise
 import com.example.nothingtotrain.domain.model.PlannedExerciseDraft
@@ -13,7 +14,7 @@ interface WorkoutRepository {
 
     suspend fun getOrCreateWorkout(date: LocalDate): Workout
     fun observeWorkout(workoutId: Long): Flow<Workout?>
-    fun observeWorkoutsInRange(start: LocalDate, end: LocalDate): Flow<List<Workout>>
+    fun observeWeekSummaries(weekStart: LocalDate, weekEnd: LocalDate): Flow<List<DayWorkoutSummary>>
 
     fun observePlannedExercises(workoutId: Long): Flow<List<PlannedExercise>>
     suspend fun savePlan(workoutId: Long, categoryName: String, exercises: List<PlannedExerciseDraft>)

@@ -8,6 +8,7 @@ import com.example.nothingtotrain.data.entity.ExerciseSessionEntity
 import com.example.nothingtotrain.data.entity.PlannedExerciseEntity
 import com.example.nothingtotrain.data.entity.PlannedSetGroupEntity
 import com.example.nothingtotrain.data.entity.WorkoutEntity
+import com.example.nothingtotrain.domain.model.DayWorkoutSummary
 import com.example.nothingtotrain.domain.model.ExerciseSession
 import com.example.nothingtotrain.domain.model.ExerciseStatus
 import com.example.nothingtotrain.domain.model.PlannedExercise
@@ -50,9 +51,29 @@ class WorkoutRepositoryImpl(
     override fun observeWorkout(workoutId: Long): Flow<Workout?> =
         workoutDao.observeById(workoutId).map { it?.toDomain() }
 
-    override fun observeWorkoutsInRange(start: LocalDate, end: LocalDate): Flow<List<Workout>> =
-        workoutDao.observeInRange(start.toEpochDay(), end.toEpochDay())
-            .map { list -> list.map { it.toDomain() } }
+    override fun observeWeekSummaries(weekStart: LocalDate, weekEnd: LocalDate): Flow<List<DayWorkoutSummary>> =
+        workoutDao.observeVolumesInRange(weekStart.toEpochDay(), weekEnd.toEpochDay())
+            .map { rows ->
+                val rowsByDate = rows.associateBy { LocalDate.ofEpochDay(it.date) }
+                val summaries = mutableListOf<DayWorkoutSummary>()
+                var date = weekStart
+                while (!date.isAfter(weekEnd)) {
+                    val row = rowsByDate[date]
+                    summaries += if (row == null || row.categoryName.isBlank()) {
+                        DayWorkoutSummary(date = date, categoryName = "", totalVolume = 0.0, previousVolume = null)
+                    } else {
+                        val previous = workoutDao.getPreviousVolumeByCategory(row.categoryName, row.date)
+                        DayWorkoutSummary(
+                            date = date,
+                            categoryName = row.categoryName,
+                            totalVolume = row.totalVolume,
+                            previousVolume = previous?.totalVolume
+                        )
+                    }
+                    date = date.plusDays(1)
+                }
+                summaries
+            }
 
     override fun observePlannedExercises(workoutId: Long): Flow<List<PlannedExercise>> =
         combine(

@@ -50,21 +50,12 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.clickable { showDatePicker = true }
         )
-        Spacer(Modifier.height(4.dp))
-        if (pagerState.currentPage != viewModel.todayPageIndex) {
-            TextButton(onClick = {
-                viewModel.returnToToday()
-                scope.launch { pagerState.animateScrollToPage(viewModel.todayPageIndex) }
-            }) {
-                Text("Вернуться к текущей дате")
-            }
-        }
         Spacer(Modifier.height(8.dp))
         HorizontalPager(state = pagerState) { page ->
             val weekStart = viewModel.weekStartOf(page)
-            val markedDates by remember(weekStart) { viewModel.workoutDatesFlow(weekStart) }
-                .collectAsStateWithLifecycle(initialValue = emptySet())
-            WeekRow(weekStart = weekStart, markedDates = markedDates, onDayClick = onDayClick)
+            val summaries by remember(weekStart) { viewModel.weekSummariesFlow(weekStart) }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            WeekTable(summaries = summaries, onDayClick = onDayClick)
         }
     }
 
@@ -89,7 +80,18 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
                 TextButton(onClick = { showDatePicker = false }) { Text("Отмена") }
             }
         ) {
-            DatePicker(state = datePickerState)
+            Column {
+                if (pagerState.currentPage != viewModel.todayPageIndex) {
+                    TextButton(onClick = {
+                        viewModel.returnToToday()
+                        scope.launch { pagerState.animateScrollToPage(viewModel.todayPageIndex) }
+                        showDatePicker = false
+                    }) {
+                        Text("Вернуться к текущей дате")
+                    }
+                }
+                DatePicker(state = datePickerState)
+            }
         }
     }
 }
