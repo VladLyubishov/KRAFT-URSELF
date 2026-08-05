@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -41,7 +42,8 @@ fun PlannedExerciseCard(
     onCopyLastSetGroup: () -> Unit,
     onRemoveSetGroup: (Long) -> Unit,
     onUpdateSetGroup: (Long, String?, String?, String?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dragHandleModifier: Modifier = Modifier
 ) {
     TechCard(modifier = modifier.fillMaxWidth(), cutCorner = 12.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -95,11 +97,17 @@ fun PlannedExerciseCard(
         }
         if (isEditing) {
             Spacer(Modifier.height(4.dp))
-            Row {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onAddSetGroup) { Text("+ Подход", color = AmberPrimary) }
                 if (exercise.setGroups.isNotEmpty()) {
                     TextButton(onClick = onCopyLastSetGroup) { Text("Копировать строку", color = AmberPrimary) }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "☰",
+                    color = TextSecondary,
+                    modifier = dragHandleModifier.padding(start = 8.dp, end = 4.dp)
+                )
             }
         }
     }

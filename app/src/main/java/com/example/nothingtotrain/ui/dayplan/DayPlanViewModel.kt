@@ -107,6 +107,17 @@ class DayPlanViewModel(
         _uiState.update { state -> state.copy(exercises = state.exercises.filterNot { it.key == key }) }
     }
 
+    fun moveExercise(fromIndex: Int, toIndex: Int) {
+        _uiState.update { state ->
+            val exercises = state.exercises
+            if (fromIndex == toIndex || fromIndex !in exercises.indices || toIndex !in exercises.indices) {
+                return@update state
+            }
+            val reordered = exercises.toMutableList().apply { add(toIndex, removeAt(fromIndex)) }
+            state.copy(exercises = reordered)
+        }
+    }
+
     fun updateExerciseName(key: Long, name: String) {
         _uiState.update { state ->
             state.copy(exercises = state.exercises.map { if (it.key == key) it.copy(name = name) else it })

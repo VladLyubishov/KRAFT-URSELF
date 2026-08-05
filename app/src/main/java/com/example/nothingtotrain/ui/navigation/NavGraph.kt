@@ -1,6 +1,10 @@
 package com.example.nothingtotrain.ui.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -72,6 +76,11 @@ fun NothingToTrainNavGraph(
     Scaffold(
         modifier = modifier,
         containerColor = MaterialTheme.colorScheme.background,
+        // Ime is deliberately excluded here: Scaffold would otherwise pad the whole NavHost
+        // (including the bottom nav bar) up when the keyboard opens. Screens with text fields
+        // near the bottom of the content (e.g. DayPlanScreen) handle the keyboard themselves
+        // via Modifier.imePadding() on their own scrollable container.
+        contentWindowInsets = WindowInsets.safeDrawing.exclude(WindowInsets.ime),
         bottomBar = {
             if (isTopLevelRoute) {
                 NavigationBar(containerColor = BgSurface) {
