@@ -1,10 +1,15 @@
-# NothingToTrain
+<p align="center">
+  <img src="docs/icon.png" width="160" alt="Иконка KRAFT">
+</p>
 
-Локальный Android-планировщик и трекер силовых тренировок. Помогает составить
-план на день, провести тренировку с таймерами и сохранить историю — без
-аккаунтов, сети и облака.
+# KRAFT
 
-**Версия:** 1.0.0 (versionCode 1) · **Android:** 7.0+ (API 24+) · **UI:** русский
+**KRAFT URSELF** — локальный Android-трекер силовых тренировок. Помогает
+составить план на день, провести тренировку с таймерами и сохранить историю —
+без аккаунтов, сети и облака.
+
+**Версия:** 2.0.0 (versionCode 2) · **Package:** `com.vladlyubishov.kraft` ·
+**Android:** 7.0+ (API 24+) · **UI:** русский
 
 [**Скачать APK**](https://github.com/VladLyubishov/NothingToTrain/releases/latest)
 
@@ -26,19 +31,26 @@
 
 ## Установка
 
-1. Скачайте `NothingToTrain-1.0.0.apk` со страницы
+1. Скачайте `KRAFT-2.0.0.apk` со страницы
    [Releases](https://github.com/VladLyubishov/NothingToTrain/releases).
 2. Разрешите установку из этого источника, если система попросит.
 3. Установите APK.
 
-**Если ранее была установлена debug-сборка:** удалите её перед установкой
-release-версии — подписи различаются, Android не позволит обновить приложение
-поверх. Перед удалением сделайте экспорт данных на экране «Данные», после
-установки импортируйте файл обратно.
+### Переход с NothingToTrain 1.0.0
 
-**Обновления:** устанавливайте новые версии поверх существующих, не удаляя
-приложение. Обновление работает только с той же подписью и тем же
-`applicationId`; `versionCode` должен расти.
+KRAFT — новое приложение с другим `applicationId`. Старая версия
+`NothingToTrain 1.0.0` не обновится поверх и останется отдельной установкой.
+Чтобы перенести данные:
+
+1. В старом приложении откройте «Данные → Экспортировать в файл».
+2. Установите KRAFT.
+3. В KRAFT откройте «Данные → Импортировать из файла» и выберите экспорт.
+
+После переноса старую версию можно удалить.
+
+**Обновления KRAFT:** устанавливайте новые версии поверх, не удаляя приложение.
+Обновление работает только с той же подписью и тем же `applicationId`;
+`versionCode` должен расти.
 
 ## Данные и приватность
 
@@ -67,7 +79,7 @@ release-версии — подписи различаются, Android не п�
 ## Структура
 
 ```
-app/src/main/java/com/example/nothingtotrain
+app/src/main/java/com/vladlyubishov/kraft
 ├── data/            Room: entity, DAO, AppDatabase, repository
 ├── domain/          модели, ExerciseProgressionUseCase, WorkoutPlanValidator
 ├── service/         WorkoutTimerService, уведомление
@@ -132,16 +144,20 @@ keyPassword=…
 
 ### Публикация релиза
 
+Соберите подписанный APK, создайте тег версии (например, `v2.0.0`) и опубликуйте
+GitHub Release, приложив `app-release.apk` и, при желании, файл с SHA-256.
+Репозиторий и release notes можно оформить под новое имя KRAFT.
+
+Если установлен GitHub CLI:
+
 ```powershell
-git push -u origin release-1.0
-git push origin v1.0.0
-gh release create v1.0.0 release-artifacts/NothingToTrain-1.0.0.apk `
-  --title "NothingToTrain 1.0.0" `
-  --notes-file docs/releases/v1.0.0.md
+git push origin v2.0.0
+gh release create v2.0.0 release-artifacts/KRAFT-2.0.0.apk `
+  --title "KRAFT 2.0.0" `
+  --notes "Первый релиз KRAFT"
 ```
 
-Если `gh` не установлен, создайте релиз через веб-интерфейс GitHub: выберите
-тег `v1.0.0`, вставьте текст из `docs/releases/v1.0.0.md` и прикрепите APK.
+Если `gh` нет — создайте релиз через веб-интерфейс GitHub и прикрепите APK.
 
 ## Тестирование
 
@@ -160,7 +176,7 @@ gh release create v1.0.0 release-artifacts/NothingToTrain-1.0.0.apk `
   `strings.xml`.
 - Данные не шифруются на уровне приложения — защита обеспечивается sandbox ОС.
 - Нет синхронизации и аккаунтов: это осознанно локальное приложение.
-- Подробный аудит и журнал исправлений:
+- Подробный аудит версии 1.0.0 и журнал исправлений:
   [AUDIT-NothingToTrain.md](AUDIT-NothingToTrain.md).
 
 ## Лицензия
