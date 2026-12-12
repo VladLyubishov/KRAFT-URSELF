@@ -162,3 +162,8 @@ gh release create v1.0.0 release-artifacts/NothingToTrain-1.0.0.apk `
 - Нет синхронизации и аккаунтов: это осознанно локальное приложение.
 - Подробный аудит и журнал исправлений:
   [AUDIT-NothingToTrain.md](AUDIT-NothingToTrain.md).
+
+## Лицензия
+
+Проект распространяется по лицензии [MIT](LICENSE).  
+Copyright (c) 2026 Vlad Lyubishov.
