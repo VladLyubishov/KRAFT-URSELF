@@ -93,6 +93,7 @@ fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
             items(state.items, key = { it.exercise.id }) { item ->
                 ExerciseListItem(
                     item = item,
+                    nowMs = state.nowMs,
                     isSelectedForRedo = selectedForRedo == item.exercise.id,
                     canBegin = canOperate && item.isCurrent,
                     canFinish = canOperate,

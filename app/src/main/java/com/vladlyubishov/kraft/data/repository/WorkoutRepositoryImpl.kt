@@ -14,6 +14,7 @@ import com.vladlyubishov.kraft.data.entity.ExerciseSessionEntity
 import com.vladlyubishov.kraft.data.entity.PlannedExerciseEntity
 import com.vladlyubishov.kraft.data.entity.PlannedSetGroupEntity
 import com.vladlyubishov.kraft.data.entity.WorkoutEntity
+import com.vladlyubishov.kraft.domain.model.BackupLimits
 import com.vladlyubishov.kraft.domain.model.Category
 import com.vladlyubishov.kraft.domain.model.DayWorkoutSummary
 import com.vladlyubishov.kraft.domain.model.ExerciseCatalogItem
@@ -29,6 +30,7 @@ import com.vladlyubishov.kraft.domain.model.Workout
 import com.vladlyubishov.kraft.domain.model.WorkoutStatus
 import com.vladlyubishov.kraft.domain.usecase.ExerciseProgressionUseCase
 import com.vladlyubishov.kraft.domain.usecase.WorkoutPlanValidator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -203,32 +205,37 @@ class WorkoutRepositoryImpl(
         }
     }
 
-    override suspend fun startWorkout(workoutId: Long): StartWorkoutResult {
-        val workout = workoutDao.getById(workoutId) ?: return StartWorkoutResult.NOT_FOUND
-        val status = WorkoutStatus.fromStorage(workout.status)
-        if (status == WorkoutStatus.FINISHED) return StartWorkoutResult.FINISHED
+    override suspend fun startWorkout(workoutId: Long): StartWorkoutResult =
+        database.withTransaction {
+            val workout = workoutDao.getById(workoutId)
+                ?: return@withTransaction StartWorkoutResult.NOT_FOUND
+            val status = WorkoutStatus.fromStorage(workout.status)
+            if (status == WorkoutStatus.FINISHED) {
+                return@withTransaction StartWorkoutResult.FINISHED
+            }
 
-        // Only one workout can be in progress: the foreground timer service handles one id,
-        // and two running stopwatches would fight over the same notification.
-        if (status == WorkoutStatus.PLANNED &&
-            workoutDao.getOtherInProgress(workoutId) != null
-        ) {
-            return StartWorkoutResult.ANOTHER_ACTIVE
-        }
+            // Only one workout can be in progress: the foreground timer service handles one
+            // id, and two running stopwatches would fight over the same notification. The
+            // check and the update share a transaction so two fast taps cannot both pass it.
+            if (status == WorkoutStatus.PLANNED &&
+                workoutDao.getOtherInProgress(workoutId) != null
+            ) {
+                return@withTransaction StartWorkoutResult.ANOTHER_ACTIVE
+            }
 
-        // Resuming an active workout must keep its original start so the stopwatch does not
-        // jump back to zero when the user re-enters the session screen.
-        val startedAt = if (status == WorkoutStatus.IN_PROGRESS) {
-            workout.startedAt ?: System.currentTimeMillis()
-        } else {
-            System.currentTimeMillis()
+            // Resuming an active workout must keep its original start so the stopwatch does
+            // not jump back to zero when the user re-enters the session screen.
+            val startedAt = if (status == WorkoutStatus.IN_PROGRESS) {
+                workout.startedAt ?: System.currentTimeMillis()
+            } else {
+                System.currentTimeMillis()
+            }
+            if (workoutDao.start(workoutId, WorkoutStatus.IN_PROGRESS.name, startedAt) > 0) {
+                StartWorkoutResult.STARTED
+            } else {
+                StartWorkoutResult.NOT_FOUND
+            }
         }
-        return if (workoutDao.start(workoutId, WorkoutStatus.IN_PROGRESS.name, startedAt) > 0) {
-            StartWorkoutResult.STARTED
-        } else {
-            StartWorkoutResult.NOT_FOUND
-        }
-    }
 
     override suspend fun finishWorkout(workoutId: Long) {
         database.withTransaction {
@@ -390,10 +397,12 @@ class WorkoutRepositoryImpl(
     }
 
     override suspend fun importData(json: String): ImportResult {
-        if (json.length > MAX_BACKUP_CHARS) return ImportResult.INVALID
+        if (json.length > BackupLimits.MAX_CHARS) return ImportResult.INVALID
         val backup = try {
             parseBackup(json)
-        } catch (t: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             return ImportResult.INVALID
         }
 
@@ -412,7 +421,9 @@ class WorkoutRepositoryImpl(
                 if (backup.sessions.isNotEmpty()) exerciseSessionDao.insertAll(backup.sessions)
             }
             ImportResult.SUCCESS
-        } catch (t: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             // withTransaction rolls the deletes and inserts back.
             ImportResult.INVALID
         }
@@ -546,6 +557,5 @@ class WorkoutRepositoryImpl(
 
     private companion object {
         const val BACKUP_FORMAT = 1
-        const val MAX_BACKUP_CHARS = 50_000_000
     }
 }

@@ -36,14 +36,26 @@ object WorkoutNotificationHelper {
                 .putExtra(WorkoutTimerService.EXTRA_WORKOUT_ID, workoutId),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val finishIntent = PendingIntent.getService(
-            context,
-            requestCode,
-            Intent(context, WorkoutTimerService::class.java)
-                .setAction(WorkoutTimerService.ACTION_FINISH)
-                .putExtra(WorkoutTimerService.EXTRA_WORKOUT_ID, workoutId),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
+        val finishServiceIntent = Intent(context, WorkoutTimerService::class.java)
+            .setAction(WorkoutTimerService.ACTION_FINISH)
+            .putExtra(WorkoutTimerService.EXTRA_WORKOUT_ID, workoutId)
+        val finishIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // The timer is a foreground service. Declaring that explicitly lets the system
+            // apply the foreground-service rules instead of background-service limits.
+            PendingIntent.getForegroundService(
+                context,
+                requestCode,
+                finishServiceIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        } else {
+            PendingIntent.getService(
+                context,
+                requestCode,
+                finishServiceIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+        }
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle("Тренировка идёт")
             .setContentText(elapsedText)

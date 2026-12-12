@@ -1,10 +1,12 @@
 package com.vladlyubishov.kraft.ui.navigation
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -16,7 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -26,6 +28,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.vladlyubishov.kraft.R
 import com.vladlyubishov.kraft.ui.calendar.CalendarScreen
 import com.vladlyubishov.kraft.ui.calendar.CalendarViewModel
 import com.vladlyubishov.kraft.ui.categories.CategoriesScreen
@@ -60,32 +63,40 @@ private sealed class Screen(val route: String) {
     }
 }
 
-private data class TabItem(val route: String, val label: String, val icon: String)
+private data class TabItem(
+    val route: String,
+    val label: String,
+    @param:DrawableRes val iconRes: Int
+)
 
 private val TAB_ITEMS = listOf(
-    TabItem(Screen.Calendar.route, "Тренировки", "📅"),
-    TabItem(Screen.Categories.route, "Категории", "🏷"),
-    TabItem(Screen.Exercises.route, "Упражнения", "🏋"),
-    TabItem(Screen.Data.route, "Данные", "💾")
+    TabItem(Screen.Calendar.route, "Тренировки", R.drawable.ic_tab_calendar),
+    TabItem(Screen.Categories.route, "Категории", R.drawable.ic_tab_categories),
+    TabItem(Screen.Exercises.route, "Упражнения", R.drawable.ic_tab_exercises),
+    TabItem(Screen.Data.route, "Данные", R.drawable.ic_tab_data)
 )
 
 @Composable
 fun KraftNavGraph(
     serviceLocator: ServiceLocator,
     modifier: Modifier = Modifier,
-    initialWorkoutId: Long? = null,
+    notificationWorkoutId: Long? = null,
+    onNotificationHandled: () -> Unit = {},
     navController: NavHostController = rememberNavController()
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isTopLevelRoute = TAB_ITEMS.any { it.route == currentRoute }
 
-    LaunchedEffect(initialWorkoutId) {
-        if (initialWorkoutId != null) {
-            navController.navigate(Screen.WorkoutSession.createRoute(initialWorkoutId)) {
-                launchSingleTop = true
-            }
+    LaunchedEffect(notificationWorkoutId) {
+        val workoutId = notificationWorkoutId ?: return@LaunchedEffect
+        navController.navigate(Screen.WorkoutSession.createRoute(workoutId)) {
+            launchSingleTop = true
         }
+        // StateFlow de-duplicates equal values, so the event must be consumed by the
+        // activity. Otherwise tapping the same notification twice after navigating away
+        // would not open the workout again.
+        onNotificationHandled()
     }
 
     Scaffold(
@@ -110,9 +121,9 @@ fun KraftNavGraph(
                                 }
                             },
                             icon = {
-                                Text(
-                                    text = tab.icon,
-                                    modifier = Modifier.clearAndSetSemantics { }
+                                Icon(
+                                    painter = painterResource(tab.iconRes),
+                                    contentDescription = null
                                 )
                             },
                             label = { Text(tab.label) },

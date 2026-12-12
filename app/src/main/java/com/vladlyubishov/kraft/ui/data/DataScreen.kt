@@ -25,15 +25,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.vladlyubishov.kraft.domain.model.BackupLimits
 import com.vladlyubishov.kraft.ui.components.TechCard
 import com.vladlyubishov.kraft.ui.components.TechOutlineButton
 import com.vladlyubishov.kraft.ui.components.TechPrimaryButton
 import com.vladlyubishov.kraft.ui.theme.AmberPrimary
 import com.vladlyubishov.kraft.ui.theme.GreenSuccess
 import com.vladlyubishov.kraft.ui.theme.RedDanger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.Reader
 import java.time.LocalDate
 
 @Composable
@@ -50,11 +54,16 @@ fun DataScreen(viewModel: DataViewModel) {
         scope.launch {
             val json = viewModel.buildExportJson() ?: return@launch
             val success = withContext(Dispatchers.IO) {
-                runCatching {
+                try {
                     context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
                         it.write(json)
                     } ?: error("No output stream")
-                }.isSuccess
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    false
+                }
             }
             viewModel.onFileWriteResult(success)
         }
@@ -66,11 +75,15 @@ fun DataScreen(viewModel: DataViewModel) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val text = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                        it.readText()
+                try {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readLimited(BackupLimits.MAX_CHARS)
                     }
-                }.getOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             }
             if (text == null) {
                 viewModel.onFileReadError()
@@ -168,4 +181,17 @@ fun DataScreen(viewModel: DataViewModel) {
             }
         )
     }
+}
+
+/** Reads at most [maxChars] characters; a larger file is rejected before it can exhaust memory. */
+private fun Reader.readLimited(maxChars: Int): String {
+    val output = StringBuilder()
+    val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+        val read = read(buffer)
+        if (read == -1) break
+        if (output.length + read > maxChars) throw IOException("Backup is too large")
+        output.append(buffer, 0, read)
+    }
+    return output.toString()
 }

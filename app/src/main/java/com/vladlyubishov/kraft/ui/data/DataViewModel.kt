@@ -3,6 +3,7 @@ package com.vladlyubishov.kraft.ui.data
 import androidx.lifecycle.ViewModel
 import com.vladlyubishov.kraft.data.repository.WorkoutRepository
 import com.vladlyubishov.kraft.domain.model.ImportResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +27,9 @@ class DataViewModel(private val repository: WorkoutRepository) : ViewModel() {
         _uiState.update { it.copy(isBusy = true, message = null, errorMessage = null) }
         return try {
             withContext(Dispatchers.IO) { repository.exportData() }
-        } catch (t: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _uiState.update { it.copy(errorMessage = "Не удалось подготовить экспорт.") }
             null
         } finally {
@@ -56,7 +59,9 @@ class DataViewModel(private val repository: WorkoutRepository) : ViewModel() {
                     false
                 }
             }
-        } catch (t: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _uiState.update {
                 it.copy(isBusy = false, errorMessage = "Не удалось импортировать данные.")
             }
