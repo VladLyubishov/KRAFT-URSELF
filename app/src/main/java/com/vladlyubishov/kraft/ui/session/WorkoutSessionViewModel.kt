@@ -7,6 +7,7 @@ import com.vladlyubishov.kraft.domain.model.ExerciseStatus
 import com.vladlyubishov.kraft.domain.model.PlannedExercise
 import com.vladlyubishov.kraft.domain.model.WorkoutStatus
 import com.vladlyubishov.kraft.domain.usecase.ExerciseProgressionUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +25,8 @@ data class ExerciseUiItem(
 data class WorkoutSessionUiState(
     val items: List<ExerciseUiItem> = emptyList(),
     val elapsedMs: Long = 0L,
+    /** Wall-clock timestamp of the latest tick, used for the per-exercise stopwatch. */
+    val nowMs: Long = 0L,
     val allCompleted: Boolean = false,
     val workoutStatus: WorkoutStatus? = null,
     val isBusy: Boolean = false,
@@ -54,6 +57,7 @@ class WorkoutSessionViewModel(
         val sessionsByExercise = sessions.groupBy { it.plannedExerciseId }
         val currentId = progression.currentExercise(ordered.map { it.id }, sessionsByExercise)
         WorkoutSessionUiState(
+            nowMs = System.currentTimeMillis(),
             items = ordered.map { exercise ->
                 ExerciseUiItem(
                     exercise = exercise,
@@ -113,7 +117,9 @@ class WorkoutSessionViewModel(
             try {
                 val specificError = block()
                 actionState.value = ActionUiState(errorMessage = specificError)
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 actionState.value = ActionUiState(errorMessage = errorMessage)
             } finally {
                 actionMutex.unlock()

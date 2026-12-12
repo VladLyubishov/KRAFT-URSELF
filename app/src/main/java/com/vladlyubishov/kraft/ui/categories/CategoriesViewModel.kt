@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladlyubishov.kraft.data.repository.WorkoutRepository
 import com.vladlyubishov.kraft.domain.model.Category
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +57,9 @@ class CategoriesViewModel(private val repository: WorkoutRepository) : ViewModel
                 } else {
                     _errorMessage.value = "Такая категория уже есть."
                 }
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось добавить категорию."
             }
         }
@@ -86,7 +89,9 @@ class CategoriesViewModel(private val repository: WorkoutRepository) : ViewModel
                 } else {
                     _errorMessage.value = "Имя пустое или уже занято другой категорией."
                 }
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось переименовать категорию."
             }
         }
@@ -102,7 +107,9 @@ class CategoriesViewModel(private val repository: WorkoutRepository) : ViewModel
             try {
                 repository.deleteCategory(id)
                 _errorMessage.value = null
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось удалить категорию."
             }
         }

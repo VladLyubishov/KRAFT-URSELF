@@ -46,12 +46,13 @@ class MainActivity : ComponentActivity() {
         val serviceLocator = (application as KraftApp).serviceLocator
 
         setContent {
-            val initialWorkoutId by notificationWorkoutId.collectAsState()
+            val pendingWorkoutId by notificationWorkoutId.collectAsState()
             KraftTheme {
                 KraftNavGraph(
                     serviceLocator = serviceLocator,
                     modifier = Modifier.fillMaxSize(),
-                    initialWorkoutId = initialWorkoutId
+                    notificationWorkoutId = pendingWorkoutId,
+                    onNotificationHandled = { notificationWorkoutId.value = null }
                 )
             }
         }

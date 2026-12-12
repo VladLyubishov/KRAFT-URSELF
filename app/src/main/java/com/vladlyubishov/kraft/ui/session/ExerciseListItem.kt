@@ -31,6 +31,7 @@ import com.vladlyubishov.kraft.ui.theme.TextSecondary
 @Composable
 fun ExerciseListItem(
     item: ExerciseUiItem,
+    nowMs: Long,
     isSelectedForRedo: Boolean,
     canBegin: Boolean,
     canFinish: Boolean,
@@ -119,7 +120,7 @@ fun ExerciseListItem(
             }
             item.isCurrent && status is ExerciseStatus.InProgress -> {
                 Text(
-                    text = WorkoutTimeFormatter.format(System.currentTimeMillis() - status.startedAt),
+                    text = WorkoutTimeFormatter.format((nowMs - status.startedAt).coerceAtLeast(0L)),
                     style = MaterialTheme.typography.bodyMedium,
                     color = AmberPrimary
                 )

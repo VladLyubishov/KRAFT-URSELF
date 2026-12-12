@@ -15,5 +15,6 @@
         android:pathData="M45.91,57.68L63.91,77.68L72.09,70.32L54.09,50.32Z" />
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M69,25.5A8.5,8.5 0 1,0 69,42.5A8.5,8.5 0 1,0 69,25.5Z" />
+        android:fillType="evenOdd"
+        android:pathData="M69,25.5A8.5,8.5 0 1,0 69,42.5A8.5,8.5 0 1,0 69,25.5ZM69,29.5A4.5,4.5 0 1,1 69,38.5A4.5,4.5 0 1,1 69,29.5Z" />
 </vector>

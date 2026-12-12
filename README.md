@@ -6,9 +6,9 @@
 
 **KRAFT URSELF** — локальный Android-трекер силовых тренировок. Помогает
 составить план на день, провести тренировку с таймерами и сохранить историю —
-без аккаунтов, сети и облака.
+без аккаунтов, сети и облачной синхронизации.
 
-**Версия:** 2.0.0 (versionCode 2) · **Package:** `com.vladlyubishov.kraft` ·
+**Версия:** 2.1.0 (versionCode 3) · **Package:** `com.vladlyubishov.kraft` ·
 **Android:** 7.0+ (API 24+) · **UI:** русский
 
 [**Скачать APK**](https://github.com/VladLyubishov/NothingToTrain/releases/latest)
@@ -31,7 +31,7 @@
 
 ## Установка
 
-1. Скачайте `KRAFT-2.0.0.apk` со страницы
+1. Скачайте `KRAFT-2.1.0.apk` со страницы
    [Releases](https://github.com/VladLyubishov/NothingToTrain/releases).
 2. Разрешите установку из этого источника, если система попросит.
 3. Установите APK.
@@ -60,8 +60,9 @@ KRAFT — новое приложение с другим `applicationId`. Ст�
 - Уведомление показывает только время тренировки, без названий упражнений.
 - Удаление приложения удаляет локальную базу. Для сохранности используйте
   «Данные → Экспортировать в файл».
-- Системный `allowBackup` включён, но ручной экспорт надёжнее и переносится
-  между устройствами.
+- Системный автобэкап Android включён и может копировать базу в резервную
+  копию устройства или аккаунта. Само приложение не имеет разрешения `INTERNET`;
+  ручной экспорт остаётся независимым от ОС и переносится между устройствами.
 
 ## Стек
 
@@ -134,7 +135,7 @@ Remove-Item -Recurse -Force .gradle, build, .kotlin
 ```properties
 storeFile=release.keystore
 storePassword=…
-keyAlias=nothingtotrain
+keyAlias=<alias из release.keystore>
 keyPassword=…
 ```
 
@@ -144,24 +145,27 @@ keyPassword=…
 
 ### Публикация релиза
 
-Соберите подписанный APK, создайте тег версии (например, `v2.0.0`) и опубликуйте
+Соберите подписанный APK, создайте тег версии (например, `v2.1.0`) и опубликуйте
 GitHub Release, приложив `app-release.apk` и, при желании, файл с SHA-256.
-Репозиторий и release notes можно оформить под новое имя KRAFT.
+Release notes храните в `docs/releases/` — GitHub сам их не подхватывает, текст
+нужно вставить в форму релиза. Репозиторий пока называется `NothingToTrain`;
+после переименования на GitHub старые ссылки будут перенаправляться.
 
 Если установлен GitHub CLI:
 
 ```powershell
-git push origin v2.0.0
-gh release create v2.0.0 release-artifacts/KRAFT-2.0.0.apk `
-  --title "KRAFT 2.0.0" `
-  --notes "Первый релиз KRAFT"
+git push origin v2.1.0
+gh release create v2.1.0 release-artifacts/KRAFT-2.1.0.apk `
+  --title "KRAFT 2.1.0" `
+  --notes-file docs/releases/v2.1.0.md
 ```
 
 Если `gh` нет — создайте релиз через веб-интерфейс GitHub и прикрепите APK.
 
 ## Тестирование
 
-- 19 юнит-тестов: state-machine упражнений и валидация плана.
+- 23 юнит-теста: state-machine упражнений, валидация плана и форматирование
+  таймера.
 - `lintDebug`: 0 ошибок; оставшиеся предупреждения — только о доступных
   обновлениях AGP/Compose/Kotlin.
 - GitHub Actions: `assembleDebug`, `testDebugUnitTest`, `lintDebug`.

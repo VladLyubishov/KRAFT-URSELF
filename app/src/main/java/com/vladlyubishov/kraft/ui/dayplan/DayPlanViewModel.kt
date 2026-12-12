@@ -10,6 +10,7 @@ import com.vladlyubishov.kraft.domain.model.StartWorkoutResult
 import com.vladlyubishov.kraft.domain.model.Workout
 import com.vladlyubishov.kraft.domain.model.WorkoutStatus
 import com.vladlyubishov.kraft.domain.usecase.WorkoutPlanValidator
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,33 +70,38 @@ class DayPlanViewModel(
             }
         }
         viewModelScope.launch {
-            runCatching { repository.getWorkout(date) }
-                .onSuccess { workout ->
-                    if (workout == null) {
-                        // No row is created until the user actually saves a plan. This keeps
-                        // merely opening a day from polluting the workout history.
-                        _uiState.update {
-                            it.copy(isEditing = true, workout = null, isLoading = false)
-                        }
-                    } else {
-                        loadWorkout(workout)
-                    }
-                }
-                .onFailure {
+            try {
+                val workout = repository.getWorkout(date)
+                if (workout == null) {
+                    // No row is created until the user actually saves a plan. This keeps
+                    // merely opening a day from polluting the workout history.
                     _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = "Не удалось загрузить тренировку."
-                        )
+                        it.copy(isEditing = true, workout = null, isLoading = false)
                     }
+                } else {
+                    loadWorkout(workout)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = "Не удалось загрузить тренировку."
+                    )
+                }
+            }
         }
     }
 
     private suspend fun loadWorkout(workout: Workout) {
-        val existing = runCatching {
+        val existing = try {
             repository.observePlannedExercises(workout.id).first()
-        }.getOrElse { emptyList() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            emptyList()
+        }
         val drafts = existing.map { exercise ->
             ExerciseDraftUi(
                 key = exercise.id,
@@ -319,7 +325,9 @@ class DayPlanViewModel(
                         }
                     }
                 }
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _uiState.update {
                     it.copy(isBusy = false, errorMessage = "Не удалось сохранить тренировку.")
                 }
@@ -355,7 +363,9 @@ class DayPlanViewModel(
                     null
                 }
             }
-        } catch (t: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
             _uiState.update { it.copy(errorMessage = "Не удалось начать тренировку.") }
             null
         } finally {

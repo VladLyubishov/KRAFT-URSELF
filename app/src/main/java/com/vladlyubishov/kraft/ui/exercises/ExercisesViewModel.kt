@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.vladlyubishov.kraft.data.repository.WorkoutRepository
 import com.vladlyubishov.kraft.domain.model.ExerciseCatalogItem
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +57,9 @@ class ExercisesViewModel(private val repository: WorkoutRepository) : ViewModel(
                 } else {
                     _errorMessage.value = "Такое упражнение уже есть."
                 }
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось добавить упражнение."
             }
         }
@@ -86,7 +89,9 @@ class ExercisesViewModel(private val repository: WorkoutRepository) : ViewModel(
                 } else {
                     _errorMessage.value = "Имя пустое или уже занято другим упражнением."
                 }
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось переименовать упражнение."
             }
         }
@@ -102,7 +107,9 @@ class ExercisesViewModel(private val repository: WorkoutRepository) : ViewModel(
             try {
                 repository.deleteExerciseCatalogItem(id)
                 _errorMessage.value = null
-            } catch (t: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 _errorMessage.value = "Не удалось удалить упражнение."
             }
         }
