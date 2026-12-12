@@ -1,0 +1,48 @@
+package com.vladlyubishov.kraft.ui.calendar
+
+import androidx.lifecycle.ViewModel
+import com.vladlyubishov.kraft.data.repository.WorkoutRepository
+import com.vladlyubishov.kraft.domain.model.DayWorkoutSummary
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
+
+class CalendarViewModel(private val repository: WorkoutRepository) : ViewModel() {
+
+    private val today: LocalDate = LocalDate.now()
+
+    val todayPageIndex: Int = pageIndexOf(today)
+
+    private val _selectedDate = MutableStateFlow(today)
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    fun selectDate(date: LocalDate) {
+        _selectedDate.value = date
+    }
+
+    fun returnToToday() {
+        _selectedDate.value = today
+    }
+
+    fun weekStartOf(pageIndex: Int): LocalDate = WEEK_EPOCH.plusWeeks(pageIndex.toLong())
+
+    fun pageIndexOf(date: LocalDate): Int =
+        ChronoUnit.WEEKS.between(WEEK_EPOCH, mondayOf(date)).toInt()
+
+    fun weekSummariesFlow(weekStart: LocalDate): Flow<List<DayWorkoutSummary>> =
+        repository.observeWeekSummaries(weekStart, weekStart.plusDays(6))
+
+    private fun mondayOf(date: LocalDate): LocalDate =
+        date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+
+    companion object {
+        // An arbitrary Monday used as page-index 0; both directions have ~230 years of headroom.
+        private val WEEK_EPOCH: LocalDate = LocalDate.of(1970, 1, 5)
+        const val PAGE_COUNT = 12_000
+    }
+}

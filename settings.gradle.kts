@@ -22,5 +22,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NothingToTrain"
+rootProject.name = "KRAFT"
 include(":app")
