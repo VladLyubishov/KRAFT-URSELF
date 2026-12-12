@@ -20,3 +20,5 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+# Locally built APKs prepared for a GitHub Release.
+/release-artifacts/
