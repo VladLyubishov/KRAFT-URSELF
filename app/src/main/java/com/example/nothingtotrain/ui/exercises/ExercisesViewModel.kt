@@ -15,62 +15,96 @@ data class ExercisesUiState(
     val exercises: List<ExerciseCatalogItem> = emptyList(),
     val newExerciseName: String = "",
     val editingId: Long? = null,
-    val editingName: String = ""
+    val editingName: String = "",
+    val errorMessage: String? = null
 )
 
 class ExercisesViewModel(private val repository: WorkoutRepository) : ViewModel() {
 
     private val _newExerciseName = MutableStateFlow("")
     private val _editing = MutableStateFlow<Pair<Long, String>?>(null)
+    private val _errorMessage = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<ExercisesUiState> = combine(
         repository.observeExerciseCatalog(),
         _newExerciseName,
-        _editing
-    ) { exercises, newName, editing ->
+        _editing,
+        _errorMessage
+    ) { exercises, newName, editing, error ->
         ExercisesUiState(
             exercises = exercises,
             newExerciseName = newName,
             editingId = editing?.first,
-            editingName = editing?.second.orEmpty()
+            editingName = editing?.second.orEmpty(),
+            errorMessage = error
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ExercisesUiState())
 
     fun updateNewExerciseName(value: String) {
+        _errorMessage.value = null
         _newExerciseName.value = value
     }
 
     fun addExercise() {
-        val name = _newExerciseName.value
+        val name = _newExerciseName.value.trim()
         if (name.isBlank()) return
         viewModelScope.launch {
-            repository.addExerciseCatalogItem(name)
-            _newExerciseName.value = ""
+            try {
+                if (repository.addExerciseCatalogItem(name)) {
+                    _newExerciseName.value = ""
+                    _errorMessage.value = null
+                } else {
+                    _errorMessage.value = "Такое упражнение уже есть."
+                }
+            } catch (t: Throwable) {
+                _errorMessage.value = "Не удалось добавить упражнение."
+            }
         }
     }
 
     fun startEditing(exercise: ExerciseCatalogItem) {
+        _errorMessage.value = null
         _editing.value = exercise.id to exercise.name
     }
 
     fun updateEditingName(value: String) {
+        _errorMessage.value = null
         _editing.value = _editing.value?.copy(second = value)
     }
 
     fun confirmRename() {
         val (id, name) = _editing.value ?: return
-        if (name.isBlank()) return
+        if (name.isBlank()) {
+            _errorMessage.value = "Имя упражнения не может быть пустым."
+            return
+        }
         viewModelScope.launch {
-            repository.renameExerciseCatalogItem(id, name)
-            _editing.value = null
+            try {
+                if (repository.renameExerciseCatalogItem(id, name)) {
+                    _editing.value = null
+                    _errorMessage.value = null
+                } else {
+                    _errorMessage.value = "Имя пустое или уже занято другим упражнением."
+                }
+            } catch (t: Throwable) {
+                _errorMessage.value = "Не удалось переименовать упражнение."
+            }
         }
     }
 
     fun cancelEditing() {
         _editing.value = null
+        _errorMessage.value = null
     }
 
     fun deleteExercise(id: Long) {
-        viewModelScope.launch { repository.deleteExerciseCatalogItem(id) }
+        viewModelScope.launch {
+            try {
+                repository.deleteExerciseCatalogItem(id)
+                _errorMessage.value = null
+            } catch (t: Throwable) {
+                _errorMessage.value = "Не удалось удалить упражнение."
+            }
+        }
     }
 }

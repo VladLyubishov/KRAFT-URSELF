@@ -25,12 +25,23 @@ object WorkoutNotificationHelper {
         context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
     }
 
-    fun buildNotification(context: Context, elapsedText: String): Notification {
+    fun buildNotification(context: Context, elapsedText: String, workoutId: Long): Notification {
+        val requestCode = workoutId.hashCode()
         val contentIntent = PendingIntent.getActivity(
             context,
-            0,
-            Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            requestCode,
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra(WorkoutTimerService.EXTRA_WORKOUT_ID, workoutId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val finishIntent = PendingIntent.getService(
+            context,
+            requestCode,
+            Intent(context, WorkoutTimerService::class.java)
+                .setAction(WorkoutTimerService.ACTION_FINISH)
+                .putExtra(WorkoutTimerService.EXTRA_WORKOUT_ID, workoutId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle("Тренировка идёт")
@@ -38,6 +49,7 @@ object WorkoutNotificationHelper {
             .setSmallIcon(android.R.drawable.ic_menu_recent_history)
             .setOngoing(true)
             .setContentIntent(contentIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Завершить", finishIntent)
             .build()
     }
 }

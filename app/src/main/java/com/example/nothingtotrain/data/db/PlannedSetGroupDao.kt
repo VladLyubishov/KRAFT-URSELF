@@ -12,6 +12,9 @@ interface PlannedSetGroupDao {
     @Insert
     suspend fun insertAll(groups: List<PlannedSetGroupEntity>)
 
+    @Query("SELECT * FROM planned_set_groups ORDER BY id")
+    suspend fun getAll(): List<PlannedSetGroupEntity>
+
     @Query(
         """
         SELECT psg.* FROM planned_set_groups psg

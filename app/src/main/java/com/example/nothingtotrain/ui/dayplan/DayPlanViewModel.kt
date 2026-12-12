@@ -5,8 +5,12 @@ import androidx.lifecycle.viewModelScope
 import com.example.nothingtotrain.data.repository.WorkoutRepository
 import com.example.nothingtotrain.domain.model.PlannedExerciseDraft
 import com.example.nothingtotrain.domain.model.PlannedSetGroupDraft
+import com.example.nothingtotrain.domain.model.SavePlanResult
+import com.example.nothingtotrain.domain.model.StartWorkoutResult
 import com.example.nothingtotrain.domain.model.Workout
 import com.example.nothingtotrain.domain.model.WorkoutStatus
+import com.example.nothingtotrain.domain.usecase.WorkoutPlanValidator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +39,9 @@ data class DayPlanUiState(
     val workout: Workout? = null,
     val exercises: List<ExerciseDraftUi> = emptyList(),
     val isEditing: Boolean = true,
-    val isSaved: Boolean = false
+    val isLoading: Boolean = true,
+    val isBusy: Boolean = false,
+    val errorMessage: String? = null
 )
 
 class DayPlanViewModel(
@@ -46,7 +52,9 @@ class DayPlanViewModel(
     private val _uiState = MutableStateFlow(DayPlanUiState())
     val uiState: StateFlow<DayPlanUiState> = _uiState.asStateFlow()
 
+    private var workoutStatusJob: Job? = null
     private var keyCounter = -1L
+
     private fun nextKey(): Long = keyCounter--
 
     init {
@@ -61,13 +69,33 @@ class DayPlanViewModel(
             }
         }
         viewModelScope.launch {
-            val workout = repository.getOrCreateWorkout(date)
-            loadWorkout(workout)
+            runCatching { repository.getWorkout(date) }
+                .onSuccess { workout ->
+                    if (workout == null) {
+                        // No row is created until the user actually saves a plan. This keeps
+                        // merely opening a day from polluting the workout history.
+                        _uiState.update {
+                            it.copy(isEditing = true, workout = null, isLoading = false)
+                        }
+                    } else {
+                        loadWorkout(workout)
+                    }
+                }
+                .onFailure {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = "Не удалось загрузить тренировку."
+                        )
+                    }
+                }
         }
     }
 
     private suspend fun loadWorkout(workout: Workout) {
-        val existing = repository.observePlannedExercises(workout.id).first()
+        val existing = runCatching {
+            repository.observePlannedExercises(workout.id).first()
+        }.getOrElse { emptyList() }
         val drafts = existing.map { exercise ->
             ExerciseDraftUi(
                 key = exercise.id,
@@ -87,19 +115,41 @@ class DayPlanViewModel(
                 categoryName = workout.categoryName,
                 workout = workout,
                 exercises = drafts,
-                isEditing = workout.status == WorkoutStatus.PLANNED && drafts.isEmpty(),
-                isSaved = drafts.isNotEmpty()
+                isLoading = false,
+                isEditing = workout.status == WorkoutStatus.PLANNED && drafts.isEmpty()
             )
+        }
+        observeWorkoutStatus(workout.id)
+    }
+
+    private fun observeWorkoutStatus(workoutId: Long) {
+        workoutStatusJob?.cancel()
+        workoutStatusJob = viewModelScope.launch {
+            repository.observeWorkout(workoutId).collect { workout ->
+                if (workout == null) return@collect
+                _uiState.update { state ->
+                    // Once the workout is started, the plan is read-only. This closes the
+                    // window where a stale snapshot allowed editing a finished workout.
+                    val canEdit = workout.status == WorkoutStatus.PLANNED
+                    state.copy(
+                        workout = workout,
+                        isEditing = if (canEdit) state.isEditing else false
+                    )
+                }
+            }
         }
     }
 
     fun updateCategoryName(name: String) {
-        _uiState.update { it.copy(categoryName = name) }
+        _uiState.update { it.copy(categoryName = name, errorMessage = null) }
     }
 
     fun addExercise() {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises + ExerciseDraftUi(nextKey(), "", listOf(newSetGroup())))
+            state.copy(
+                exercises = state.exercises + ExerciseDraftUi(nextKey(), "", listOf(newSetGroup())),
+                errorMessage = null
+            )
         }
     }
 
@@ -120,92 +170,211 @@ class DayPlanViewModel(
 
     fun updateExerciseName(key: Long, name: String) {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises.map { if (it.key == key) it.copy(name = name) else it })
+            state.copy(
+                exercises = state.exercises.map { if (it.key == key) it.copy(name = name) else it },
+                errorMessage = null
+            )
         }
     }
 
     fun addSetGroup(exerciseKey: Long) {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises.map { exercise ->
-                if (exercise.key != exerciseKey) exercise
-                else exercise.copy(setGroups = exercise.setGroups + newSetGroup())
-            })
+            state.copy(
+                exercises = state.exercises.map { exercise ->
+                    if (exercise.key != exerciseKey) exercise
+                    else exercise.copy(setGroups = exercise.setGroups + newSetGroup())
+                }
+            )
         }
     }
 
     fun copyLastSetGroup(exerciseKey: Long) {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises.map { exercise ->
-                if (exercise.key != exerciseKey) exercise
-                else {
-                    val last = exercise.setGroups.lastOrNull()
-                    val copy = if (last != null) {
-                        newSetGroup(last.setsCount, last.reps, last.weight)
-                    } else {
-                        newSetGroup()
+            state.copy(
+                exercises = state.exercises.map { exercise ->
+                    if (exercise.key != exerciseKey) exercise
+                    else {
+                        val last = exercise.setGroups.lastOrNull()
+                        val copy = if (last != null) {
+                            newSetGroup(last.setsCount, last.reps, last.weight)
+                        } else {
+                            newSetGroup()
+                        }
+                        exercise.copy(setGroups = exercise.setGroups + copy)
                     }
-                    exercise.copy(setGroups = exercise.setGroups + copy)
                 }
-            })
+            )
         }
     }
 
     fun removeSetGroup(exerciseKey: Long, groupKey: Long) {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises.map { exercise ->
-                if (exercise.key != exerciseKey) exercise
-                else exercise.copy(setGroups = exercise.setGroups.filterNot { it.key == groupKey })
-            })
+            state.copy(
+                exercises = state.exercises.map { exercise ->
+                    if (exercise.key != exerciseKey) exercise
+                    else exercise.copy(setGroups = exercise.setGroups.filterNot { it.key == groupKey })
+                }
+            )
         }
     }
 
     fun updateSetGroup(exerciseKey: Long, groupKey: Long, setsCount: String?, reps: String?, weight: String?) {
         _uiState.update { state ->
-            state.copy(exercises = state.exercises.map { exercise ->
-                if (exercise.key != exerciseKey) exercise
-                else exercise.copy(setGroups = exercise.setGroups.map { group ->
-                    if (group.key != groupKey) group
-                    else group.copy(
-                        setsCount = setsCount ?: group.setsCount,
-                        reps = reps ?: group.reps,
-                        weight = weight ?: group.weight
-                    )
-                })
-            })
+            state.copy(
+                exercises = state.exercises.map { exercise ->
+                    if (exercise.key != exerciseKey) exercise
+                    else exercise.copy(setGroups = exercise.setGroups.map { group ->
+                        if (group.key != groupKey) group
+                        else group.copy(
+                            setsCount = setsCount ?: group.setsCount,
+                            reps = reps ?: group.reps,
+                            weight = weight ?: group.weight
+                        )
+                    })
+                },
+                errorMessage = null
+            )
         }
     }
 
     fun startEditing() {
-        _uiState.update { it.copy(isEditing = true) }
+        val workout = _uiState.value.workout ?: return
+        if (workout.status != WorkoutStatus.PLANNED) {
+            _uiState.update { it.copy(errorMessage = "Тренировка уже начата — план изменять нельзя.") }
+            return
+        }
+        _uiState.update { it.copy(isEditing = true, errorMessage = null) }
     }
 
     fun savePlan() {
+        if (_uiState.value.isBusy || _uiState.value.isLoading) return
         val state = _uiState.value
-        val workout = state.workout ?: return
-        val drafts = state.exercises
-            .filter { it.name.isNotBlank() }
-            .map { exercise ->
-                PlannedExerciseDraft(
-                    name = exercise.name.trim(),
-                    setGroups = exercise.setGroups.map { group ->
-                        PlannedSetGroupDraft(
-                            setsCount = group.setsCount.toIntOrNull() ?: 1,
-                            reps = group.reps.toIntOrNull() ?: 0,
-                            weight = group.weight.toDoubleOrNull() ?: 0.0
-                        )
-                    }
-                )
+        val namedExercises = state.exercises.filter { it.name.isNotBlank() }
+        if (namedExercises.isEmpty()) {
+            showError("Добавьте хотя бы одно упражнение.")
+            return
+        }
+
+        val drafts = mutableListOf<PlannedExerciseDraft>()
+        for (exercise in namedExercises) {
+            val groups = mutableListOf<PlannedSetGroupDraft>()
+            for (group in exercise.setGroups) {
+                val sets = WorkoutPlanValidator.parseInt(group.setsCount)
+                if (sets == null) {
+                    showError("Подходы: укажите целое число.")
+                    return
+                }
+                val reps = WorkoutPlanValidator.parseInt(group.reps)
+                if (reps == null) {
+                    showError("Повторения: укажите целое число.")
+                    return
+                }
+                val weight = WorkoutPlanValidator.parseWeight(group.weight)
+                if (weight == null) {
+                    showError("Вес: укажите число (0 — если без отягощения).")
+                    return
+                }
+                groups += PlannedSetGroupDraft(setsCount = sets, reps = reps, weight = weight)
             }
+            drafts += PlannedExerciseDraft(name = exercise.name.trim(), setGroups = groups)
+        }
+
+        val validationError = WorkoutPlanValidator.validate(state.categoryName, drafts)
+        if (validationError != null) {
+            showError(validationError.message())
+            return
+        }
+
+        _uiState.update { it.copy(isBusy = true, errorMessage = null) }
         viewModelScope.launch {
-            repository.savePlan(workout.id, state.categoryName, drafts)
-            _uiState.update { it.copy(isEditing = false, isSaved = true) }
+            try {
+                // The row is created only now, on the first actual save.
+                val workout = repository.getOrCreateWorkout(date)
+                when (val result = repository.savePlan(workout.id, state.categoryName, drafts)) {
+                    SavePlanResult.SUCCESS -> {
+                        _uiState.update {
+                            it.copy(
+                                categoryName = state.categoryName.trim(),
+                                workout = workout,
+                                isEditing = false,
+                                isBusy = false
+                            )
+                        }
+                        observeWorkoutStatus(workout.id)
+                    }
+                    SavePlanResult.LOCKED -> {
+                        _uiState.update {
+                            it.copy(
+                                workout = workout,
+                                isEditing = false,
+                                isBusy = false,
+                                errorMessage = "Тренировка уже начата — план изменять нельзя."
+                            )
+                        }
+                        observeWorkoutStatus(workout.id)
+                    }
+                    SavePlanResult.INVALID -> {
+                        _uiState.update {
+                            it.copy(isBusy = false, errorMessage = "Проверьте данные плана.")
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(isBusy = false, errorMessage = "Не удалось сохранить тренировку.")
+                }
+            }
         }
     }
 
     suspend fun startWorkout(): Long? {
+        if (_uiState.value.isBusy || _uiState.value.isLoading) return null
         val workout = _uiState.value.workout ?: return null
-        repository.startWorkout(workout.id)
-        return workout.id
+        _uiState.update { it.copy(isBusy = true, errorMessage = null) }
+        return try {
+            when (repository.startWorkout(workout.id)) {
+                StartWorkoutResult.STARTED -> workout.id
+                StartWorkoutResult.FINISHED -> {
+                    _uiState.update {
+                        it.copy(errorMessage = "Завершённую тренировку нельзя начать заново.")
+                    }
+                    null
+                }
+                StartWorkoutResult.ANOTHER_ACTIVE -> {
+                    _uiState.update {
+                        it.copy(
+                            errorMessage = "Сначала завершите текущую тренировку."
+                        )
+                    }
+                    null
+                }
+                StartWorkoutResult.NOT_FOUND -> {
+                    _uiState.update {
+                        it.copy(errorMessage = "Тренировка не найдена.")
+                    }
+                    null
+                }
+            }
+        } catch (t: Throwable) {
+            _uiState.update { it.copy(errorMessage = "Не удалось начать тренировку.") }
+            null
+        } finally {
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    private fun showError(message: String) {
+        _uiState.update { it.copy(errorMessage = message) }
+    }
+
+    private fun WorkoutPlanValidator.Error.message(): String = when (this) {
+        WorkoutPlanValidator.Error.EMPTY_CATEGORY -> "Укажите название тренировки."
+        WorkoutPlanValidator.Error.NO_EXERCISES -> "Добавьте хотя бы одно упражнение."
+        WorkoutPlanValidator.Error.EMPTY_EXERCISE_NAME -> "У одного из упражнений нет названия."
+        WorkoutPlanValidator.Error.EMPTY_SET_GROUPS -> "У каждого упражнения должен быть хотя бы один подход."
+        WorkoutPlanValidator.Error.INVALID_SETS_COUNT -> "Подходы: целое число от 1 до 999."
+        WorkoutPlanValidator.Error.INVALID_REPS -> "Повторения: целое число от 1 до 99 999."
+        WorkoutPlanValidator.Error.INVALID_WEIGHT -> "Вес: число от 0 до 10 000."
     }
 
     private fun newSetGroup(setsCount: String = "1", reps: String = "", weight: String = "") =

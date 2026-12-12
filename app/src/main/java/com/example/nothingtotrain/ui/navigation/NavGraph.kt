@@ -12,9 +12,11 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -28,6 +30,8 @@ import com.example.nothingtotrain.ui.calendar.CalendarScreen
 import com.example.nothingtotrain.ui.calendar.CalendarViewModel
 import com.example.nothingtotrain.ui.categories.CategoriesScreen
 import com.example.nothingtotrain.ui.categories.CategoriesViewModel
+import com.example.nothingtotrain.ui.data.DataScreen
+import com.example.nothingtotrain.ui.data.DataViewModel
 import com.example.nothingtotrain.ui.dayplan.DayPlanScreen
 import com.example.nothingtotrain.ui.dayplan.DayPlanViewModel
 import com.example.nothingtotrain.ui.exercises.ExercisesScreen
@@ -45,6 +49,7 @@ private sealed class Screen(val route: String) {
     data object Calendar : Screen("calendar")
     data object Categories : Screen("categories")
     data object Exercises : Screen("exercises")
+    data object Data : Screen("data")
 
     data object DayPlan : Screen("day_plan/{date}") {
         fun createRoute(date: LocalDate) = "day_plan/${date.toEpochDay()}"
@@ -60,18 +65,28 @@ private data class TabItem(val route: String, val label: String, val icon: Strin
 private val TAB_ITEMS = listOf(
     TabItem(Screen.Calendar.route, "Тренировки", "📅"),
     TabItem(Screen.Categories.route, "Категории", "🏷"),
-    TabItem(Screen.Exercises.route, "Упражнения", "🏋")
+    TabItem(Screen.Exercises.route, "Упражнения", "🏋"),
+    TabItem(Screen.Data.route, "Данные", "💾")
 )
 
 @Composable
 fun NothingToTrainNavGraph(
     serviceLocator: ServiceLocator,
     modifier: Modifier = Modifier,
+    initialWorkoutId: Long? = null,
     navController: NavHostController = rememberNavController()
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isTopLevelRoute = TAB_ITEMS.any { it.route == currentRoute }
+
+    LaunchedEffect(initialWorkoutId) {
+        if (initialWorkoutId != null) {
+            navController.navigate(Screen.WorkoutSession.createRoute(initialWorkoutId)) {
+                launchSingleTop = true
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -94,7 +109,12 @@ fun NothingToTrainNavGraph(
                                     restoreState = true
                                 }
                             },
-                            icon = { Text(tab.icon) },
+                            icon = {
+                                Text(
+                                    text = tab.icon,
+                                    modifier = Modifier.clearAndSetSemantics { }
+                                )
+                            },
                             label = { Text(tab.label) },
                             colors = NavigationBarItemDefaults.colors(
                                 selectedIconColor = AmberPrimary,
@@ -134,6 +154,12 @@ fun NothingToTrainNavGraph(
                     factory = ViewModelFactory { ExercisesViewModel(serviceLocator.workoutRepository) }
                 )
                 ExercisesScreen(viewModel = viewModel)
+            }
+            composable(Screen.Data.route) {
+                val viewModel: DataViewModel = viewModel(
+                    factory = ViewModelFactory { DataViewModel(serviceLocator.workoutRepository) }
+                )
+                DataScreen(viewModel = viewModel)
             }
             composable(
                 route = Screen.DayPlan.route,
