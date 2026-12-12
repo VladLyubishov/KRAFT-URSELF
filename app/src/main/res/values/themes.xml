@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.NothingToTrain" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- The app is always dark. A dark platform theme prevents a white system splash and
+         white window background before the first Compose frame is drawn. -->
+    <style name="Theme.NothingToTrain" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_deep</item>
+        <item name="android:colorAccent">#FFFF9F1C</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
 </resources>

@@ -5,6 +5,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import androidx.core.content.ContextCompat
 import com.example.nothingtotrain.NothingToTrainApp
 import com.example.nothingtotrain.domain.model.WorkoutStatus
 import com.example.nothingtotrain.domain.usecase.WorkoutTimeFormatter
@@ -33,9 +34,24 @@ class WorkoutTimerService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(WorkoutNotificationHelper.NOTIFICATION_ID, WorkoutNotificationHelper.buildNotification(this, "00:00"))
+
+        if (intent?.action == ACTION_FINISH) {
+            startForeground(
+                WorkoutNotificationHelper.NOTIFICATION_ID,
+                WorkoutNotificationHelper.buildNotification(this, "00:00", workoutId)
+            )
+            finishWorkoutFromNotification(workoutId)
+            return START_NOT_STICKY
+        }
+
+        startForeground(
+            WorkoutNotificationHelper.NOTIFICATION_ID,
+            WorkoutNotificationHelper.buildNotification(this, "00:00", workoutId)
+        )
         observe(workoutId)
-        return START_STICKY
+        // There is no safe way to restore a foreground service without its workout id after
+        // a process death; restarting it with a null intent would only leak a notification.
+        return START_NOT_STICKY
     }
 
     private fun observe(workoutId: Long) {
@@ -55,11 +71,23 @@ class WorkoutTimerService : Service() {
                     }
                     val notification = WorkoutNotificationHelper.buildNotification(
                         this@WorkoutTimerService,
-                        WorkoutTimeFormatter.format(elapsedMs)
+                        WorkoutTimeFormatter.format(elapsedMs),
+                        workoutId
                     )
                     getSystemService(NotificationManager::class.java)
                         ?.notify(WorkoutNotificationHelper.NOTIFICATION_ID, notification)
                 }
+        }
+    }
+
+    private fun finishWorkoutFromNotification(workoutId: Long) {
+        val repository = (application as NothingToTrainApp).serviceLocator.workoutRepository
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            try {
+                repository.finishWorkout(workoutId)
+            } finally {
+                stopSelf()
+            }
         }
     }
 
@@ -70,16 +98,15 @@ class WorkoutTimerService : Service() {
     }
 
     companion object {
-        private const val EXTRA_WORKOUT_ID = "workout_id"
+        const val EXTRA_WORKOUT_ID = "workout_id"
+        const val ACTION_FINISH = "com.example.nothingtotrain.action.FINISH_WORKOUT"
 
         fun start(context: Context, workoutId: Long) {
             val intent = Intent(context, WorkoutTimerService::class.java)
                 .putExtra(EXTRA_WORKOUT_ID, workoutId)
-            context.startForegroundService(intent)
-        }
-
-        fun stop(context: Context) {
-            context.stopService(Intent(context, WorkoutTimerService::class.java))
+            // Context.startForegroundService (API 26) would crash on Android 7.x, which the
+            // app still supports. ContextCompat falls back to startService there.
+            ContextCompat.startForegroundService(context, intent)
         }
     }
 }

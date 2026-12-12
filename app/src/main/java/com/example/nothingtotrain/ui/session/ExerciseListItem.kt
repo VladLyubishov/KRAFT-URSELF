@@ -32,6 +32,9 @@ import com.example.nothingtotrain.ui.theme.TextSecondary
 fun ExerciseListItem(
     item: ExerciseUiItem,
     isSelectedForRedo: Boolean,
+    canBegin: Boolean,
+    canFinish: Boolean,
+    canRedo: Boolean,
     onClick: () -> Unit,
     onBegin: () -> Unit,
     onFinish: () -> Unit,
@@ -50,7 +53,10 @@ fun ExerciseListItem(
     TechCard(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = status is ExerciseStatus.Completed, onClick = onClick),
+            .clickable(
+                enabled = status is ExerciseStatus.Completed && canRedo,
+                onClick = onClick
+            ),
         borderColor = accent,
         cutCorner = 10.dp
     ) {
@@ -98,10 +104,18 @@ fun ExerciseListItem(
         Spacer(Modifier.height(8.dp))
         when {
             isSelectedForRedo && status is ExerciseStatus.Completed -> {
-                TechPrimaryButton(text = "Повторить упражнение", onClick = onRedo)
+                TechPrimaryButton(
+                    text = "Повторить упражнение",
+                    onClick = onRedo,
+                    enabled = canRedo
+                )
             }
             item.isCurrent && status is ExerciseStatus.NotStarted -> {
-                TechPrimaryButton(text = "Приступить к выполнению", onClick = onBegin)
+                TechPrimaryButton(
+                    text = "Приступить к выполнению",
+                    onClick = onBegin,
+                    enabled = canBegin
+                )
             }
             item.isCurrent && status is ExerciseStatus.InProgress -> {
                 Text(
@@ -110,7 +124,11 @@ fun ExerciseListItem(
                     color = AmberPrimary
                 )
                 Spacer(Modifier.height(4.dp))
-                TechPrimaryButton(text = "Закончить упражнение", onClick = onFinish)
+                TechPrimaryButton(
+                    text = "Закончить упражнение",
+                    onClick = onFinish,
+                    enabled = canFinish
+                )
             }
             status is ExerciseStatus.Completed -> {
                 Text(

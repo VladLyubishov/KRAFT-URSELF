@@ -22,9 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.nothingtotrain.domain.model.DayWorkoutSummary
+import com.example.nothingtotrain.domain.model.WorkoutStatus
 import com.example.nothingtotrain.ui.theme.AmberPrimary
 import com.example.nothingtotrain.ui.theme.GreenSuccess
 import com.example.nothingtotrain.ui.theme.RedDanger
+import com.example.nothingtotrain.ui.theme.TextSecondary
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.Month
@@ -96,11 +98,18 @@ private fun DayTableRow(summary: DayWorkoutSummary, isToday: Boolean, onClick: (
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "${formatKg(summary.totalVolume)} кг",
-                    style = MaterialTheme.typography.bodyMedium
+                    text = "${summary.status.label()} · ${formatKg(summary.totalVolume)} кг",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = when (summary.status) {
+                        WorkoutStatus.FINISHED -> MaterialTheme.colorScheme.onSurface
+                        WorkoutStatus.IN_PROGRESS -> AmberPrimary
+                        WorkoutStatus.PLANNED -> TextSecondary
+                    }
                 )
-                Spacer(Modifier.padding(top = 2.dp))
-                DeltaText(summary)
+                if (summary.isFinished) {
+                    Spacer(Modifier.padding(top = 2.dp))
+                    DeltaText(summary)
+                }
             }
         } else {
             Text(
@@ -145,6 +154,12 @@ private fun formatKg(value: Double): String {
     } else {
         rounded.toString()
     }
+}
+
+private fun WorkoutStatus.label(): String = when (this) {
+    WorkoutStatus.PLANNED -> "ПЛАН"
+    WorkoutStatus.IN_PROGRESS -> "ИДЁТ"
+    WorkoutStatus.FINISHED -> "ВЫПОЛНЕНО"
 }
 
 private fun DayOfWeek.shortLabel(): String =

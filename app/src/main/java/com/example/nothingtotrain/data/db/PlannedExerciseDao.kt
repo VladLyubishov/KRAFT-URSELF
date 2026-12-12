@@ -12,6 +12,9 @@ interface PlannedExerciseDao {
     @Insert
     suspend fun insertAll(exercises: List<PlannedExerciseEntity>): List<Long>
 
+    @Query("SELECT * FROM planned_exercises ORDER BY id")
+    suspend fun getAll(): List<PlannedExerciseEntity>
+
     @Query("DELETE FROM planned_exercises WHERE workoutId = :workoutId")
     suspend fun deleteByWorkout(workoutId: Long)
 

@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,20 +23,35 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.nothingtotrain.domain.model.WorkoutStatus
 import com.example.nothingtotrain.domain.usecase.WorkoutTimeFormatter
 import com.example.nothingtotrain.service.WorkoutTimerService
+import com.example.nothingtotrain.ui.components.TechOutlineButton
 import com.example.nothingtotrain.ui.theme.AmberPrimary
 import com.example.nothingtotrain.ui.theme.GreenSuccess
+import com.example.nothingtotrain.ui.theme.RedDanger
 
 @Composable
 fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var selectedForRedo by remember { mutableStateOf<Long?>(null) }
+    var pendingRedoId by remember { mutableStateOf<Long?>(null) }
+    var showFinishConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
-    LaunchedEffect(viewModel.workoutId) {
-        WorkoutTimerService.start(context, viewModel.workoutId)
+    // Start the foreground timer only while this workout is running. A finished workout
+    // must not stop a timer that belongs to a different active workout; the service stops
+    // itself when its own observed workout becomes FINISHED.
+    LaunchedEffect(state.workoutStatus) {
+        if (state.workoutStatus == WorkoutStatus.IN_PROGRESS) {
+            WorkoutTimerService.start(context, viewModel.workoutId)
+        }
     }
+
+    val isFinished = state.allCompleted || state.workoutStatus == WorkoutStatus.FINISHED
+    val canOperate = state.workoutStatus == WorkoutStatus.IN_PROGRESS && !state.isBusy
+    val canRedo = (state.workoutStatus == WorkoutStatus.IN_PROGRESS ||
+        state.workoutStatus == WorkoutStatus.FINISHED) && !state.isBusy
 
     Column(
         modifier = Modifier
@@ -53,7 +70,7 @@ fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
             style = MaterialTheme.typography.displaySmall
         )
         Spacer(Modifier.height(16.dp))
-        if (state.allCompleted) {
+        if (isFinished) {
             Text(
                 text = "ТРЕНИРОВКА ЗАВЕРШЕНА!",
                 style = MaterialTheme.typography.titleMedium,
@@ -61,22 +78,95 @@ fun WorkoutSessionScreen(viewModel: WorkoutSessionViewModel) {
             )
             Spacer(Modifier.height(8.dp))
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        state.errorMessage?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = RedDanger
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             items(state.items, key = { it.exercise.id }) { item ->
                 ExerciseListItem(
                     item = item,
                     isSelectedForRedo = selectedForRedo == item.exercise.id,
+                    canBegin = canOperate && item.isCurrent,
+                    canFinish = canOperate,
+                    canRedo = canRedo,
                     onClick = {
                         selectedForRedo = if (selectedForRedo == item.exercise.id) null else item.exercise.id
                     },
                     onBegin = { viewModel.beginExercise(item.exercise.id) },
                     onFinish = { viewModel.finishExercise(item.exercise.id) },
-                    onRedo = {
-                        viewModel.redoExercise(item.exercise.id)
-                        selectedForRedo = null
-                    }
+                    onRedo = { pendingRedoId = item.exercise.id }
                 )
             }
+            if (state.workoutStatus == WorkoutStatus.IN_PROGRESS && !state.allCompleted) {
+                item {
+                    Spacer(Modifier.height(8.dp))
+                    TechOutlineButton(
+                        text = "Завершить тренировку досрочно",
+                        onClick = { showFinishConfirm = true },
+                        enabled = !state.isBusy,
+                        borderColor = RedDanger,
+                        contentColor = RedDanger
+                    )
+                }
+            }
         }
+    }
+
+    val redoId = pendingRedoId
+    if (redoId != null) {
+        AlertDialog(
+            onDismissRequest = { pendingRedoId = null },
+            title = { Text("Повторить упражнение?") },
+            text = {
+                Text(
+                    "Прошлая попытка будет аннулирована, упражнение начнётся заново. " +
+                        "Общее время тренировки не сбросится."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRedoId = null
+                    selectedForRedo = null
+                    viewModel.redoExercise(redoId)
+                }) {
+                    Text("Повторить", color = AmberPrimary)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRedoId = null }) { Text("Отмена") }
+            }
+        )
+    }
+
+    if (showFinishConfirm) {
+        AlertDialog(
+            onDismissRequest = { showFinishConfirm = false },
+            title = { Text("Завершить тренировку?") },
+            text = {
+                Text(
+                    "Не все упражнения выполнены. Тренировка будет завершена и сохранена " +
+                        "в истории, невыполненные упражнения останутся неотмеченными."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showFinishConfirm = false
+                    viewModel.finishWorkout()
+                }) {
+                    Text("Завершить", color = RedDanger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFinishConfirm = false }) { Text("Отмена") }
+            }
+        )
     }
 }
