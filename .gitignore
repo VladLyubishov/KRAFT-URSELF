@@ -13,4 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Android Studio configuration is per-developer; keep local files but untrack them.
+/.idea/
 /.claude
+# Release signing material must never be committed.
+keystore.properties
+*.jks
+*.keystore

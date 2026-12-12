@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,11 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.nothingtotrain.ui.theme.AmberPrimary
 import com.example.nothingtotrain.ui.theme.CyanAccent
+import com.example.nothingtotrain.util.DateFormatters
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
-private val HEADER_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy")
 private const val MILLIS_PER_DAY = 86_400_000L
 
 @Composable
@@ -40,6 +40,15 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
     val pagerState = rememberPagerState(initialPage = viewModel.todayPageIndex) { CalendarViewModel.PAGE_COUNT }
     val scope = rememberCoroutineScope()
     var showDatePicker by remember { mutableStateOf(false) }
+
+    // A swipe changes the visible week; keep the header in sync. "settledPage" avoids
+    // overwriting a date chosen in the picker while its animation is still running.
+    LaunchedEffect(pagerState.settledPage) {
+        val page = pagerState.settledPage
+        if (viewModel.pageIndexOf(viewModel.selectedDate.value) != page) {
+            viewModel.selectDate(viewModel.weekStartOf(page))
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -54,7 +63,7 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = selectedDate.format(HEADER_DATE_FORMATTER).uppercase(),
+            text = DateFormatters.fullDate(selectedDate).uppercase(),
             style = MaterialTheme.typography.labelLarge,
             color = CyanAccent,
             modifier = Modifier.clickable { showDatePicker = true }
@@ -64,7 +73,13 @@ fun CalendarScreen(viewModel: CalendarViewModel, onDayClick: (LocalDate) -> Unit
             val weekStart = viewModel.weekStartOf(page)
             val summaries by remember(weekStart) { viewModel.weekSummariesFlow(weekStart) }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
-            WeekTable(summaries = summaries, onDayClick = onDayClick)
+            WeekTable(
+                summaries = summaries,
+                onDayClick = { date ->
+                    viewModel.selectDate(date)
+                    onDayClick(date)
+                }
+            )
         }
     }
 

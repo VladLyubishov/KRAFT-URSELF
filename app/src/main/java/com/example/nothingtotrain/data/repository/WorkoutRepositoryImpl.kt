@@ -1,5 +1,7 @@
 package com.example.nothingtotrain.data.repository
 
+import androidx.room.withTransaction
+import com.example.nothingtotrain.data.db.AppDatabase
 import com.example.nothingtotrain.data.db.CategoryDao
 import com.example.nothingtotrain.data.db.ExerciseCatalogDao
 import com.example.nothingtotrain.data.db.ExerciseSessionDao
@@ -17,12 +19,16 @@ import com.example.nothingtotrain.domain.model.DayWorkoutSummary
 import com.example.nothingtotrain.domain.model.ExerciseCatalogItem
 import com.example.nothingtotrain.domain.model.ExerciseSession
 import com.example.nothingtotrain.domain.model.ExerciseStatus
+import com.example.nothingtotrain.domain.model.ImportResult
 import com.example.nothingtotrain.domain.model.PlannedExercise
 import com.example.nothingtotrain.domain.model.PlannedExerciseDraft
 import com.example.nothingtotrain.domain.model.PlannedSetGroup
+import com.example.nothingtotrain.domain.model.SavePlanResult
+import com.example.nothingtotrain.domain.model.StartWorkoutResult
 import com.example.nothingtotrain.domain.model.Workout
 import com.example.nothingtotrain.domain.model.WorkoutStatus
 import com.example.nothingtotrain.domain.usecase.ExerciseProgressionUseCase
+import com.example.nothingtotrain.domain.usecase.WorkoutPlanValidator
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -32,9 +38,12 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.time.LocalDate
 
 class WorkoutRepositoryImpl(
+    private val database: AppDatabase,
     private val workoutDao: WorkoutDao,
     private val plannedExerciseDao: PlannedExerciseDao,
     private val plannedSetGroupDao: PlannedSetGroupDao,
@@ -50,13 +59,10 @@ class WorkoutRepositoryImpl(
     override fun observeCategories(): Flow<List<Category>> =
         categoryDao.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override suspend fun addCategory(name: String) {
-        categoryDao.ensureExists(name)
-    }
+    override suspend fun addCategory(name: String): Boolean = categoryDao.ensureExists(name)
 
-    override suspend fun renameCategory(id: Long, newName: String) {
+    override suspend fun renameCategory(id: Long, newName: String): Boolean =
         categoryDao.rename(id, newName)
-    }
 
     override suspend fun deleteCategory(id: Long) {
         categoryDao.delete(id)
@@ -68,25 +74,32 @@ class WorkoutRepositoryImpl(
     override fun observeExerciseCatalog(): Flow<List<ExerciseCatalogItem>> =
         exerciseCatalogDao.observeAll().map { list -> list.map { it.toDomain() } }
 
-    override suspend fun addExerciseCatalogItem(name: String) {
+    override suspend fun addExerciseCatalogItem(name: String): Boolean =
         exerciseCatalogDao.ensureExists(name)
-    }
 
-    override suspend fun renameExerciseCatalogItem(id: Long, newName: String) {
+    override suspend fun renameExerciseCatalogItem(id: Long, newName: String): Boolean =
         exerciseCatalogDao.rename(id, newName)
-    }
 
     override suspend fun deleteExerciseCatalogItem(id: Long) {
         exerciseCatalogDao.deleteById(id)
     }
 
+    override suspend fun getWorkout(date: LocalDate): Workout? =
+        workoutDao.getByDate(date.toEpochDay())?.toDomain()
+
     override suspend fun getOrCreateWorkout(date: LocalDate): Workout {
         val epochDay = date.toEpochDay()
         workoutDao.getByDate(epochDay)?.let { return it.toDomain() }
-        val id = workoutDao.insert(
+
+        val insertedId = workoutDao.insert(
             WorkoutEntity(date = epochDay, status = WorkoutStatus.PLANNED.name)
         )
-        return Workout(id = id, date = date, categoryName = "", status = WorkoutStatus.PLANNED)
+        val entity = if (insertedId == -1L) {
+            workoutDao.getByDate(epochDay)
+        } else {
+            workoutDao.getById(insertedId)
+        }
+        return requireNotNull(entity) { "Could not create workout for $date" }.toDomain()
     }
 
     override fun observeWorkout(workoutId: Long): Flow<Workout?> =
@@ -100,13 +113,27 @@ class WorkoutRepositoryImpl(
                 var date = weekStart
                 while (!date.isAfter(weekEnd)) {
                     val row = rowsByDate[date]
-                    summaries += if (row == null || row.categoryName.isBlank()) {
-                        DayWorkoutSummary(date = date, categoryName = "", totalVolume = 0.0, previousVolume = null)
+                    if (row == null || row.categoryName.isBlank()) {
+                        summaries += DayWorkoutSummary(
+                            date = date,
+                            categoryName = "",
+                            status = WorkoutStatus.PLANNED,
+                            totalVolume = 0.0,
+                            previousVolume = null
+                        )
                     } else {
-                        val previous = workoutDao.getPreviousVolumeByCategory(row.categoryName, row.date)
-                        DayWorkoutSummary(
+                        val status = WorkoutStatus.fromStorage(row.status)
+                        // "vs прошлый раз" is meaningful only for completed workouts; a planned
+                        // or in-progress workout must not become the baseline for the next one.
+                        val previous = if (status == WorkoutStatus.FINISHED) {
+                            workoutDao.getPreviousVolumeByCategory(row.categoryName, row.date)
+                        } else {
+                            null
+                        }
+                        summaries += DayWorkoutSummary(
                             date = date,
                             categoryName = row.categoryName,
+                            status = status,
                             totalVolume = row.totalVolume,
                             previousVolume = previous?.totalVolume
                         )
@@ -127,38 +154,93 @@ class WorkoutRepositoryImpl(
             }
         }
 
-    override suspend fun savePlan(workoutId: Long, categoryName: String, exercises: List<PlannedExerciseDraft>) {
+    override suspend fun savePlan(
+        workoutId: Long,
+        categoryName: String,
+        exercises: List<PlannedExerciseDraft>
+    ): SavePlanResult {
         val trimmedCategory = categoryName.trim()
-        workoutDao.updateCategoryName(workoutId, trimmedCategory)
-        if (trimmedCategory.isNotEmpty()) categoryDao.ensureExists(trimmedCategory)
-        exercises.forEach { draft ->
-            if (draft.name.isNotBlank()) exerciseCatalogDao.ensureExists(draft.name)
+        val normalizedExercises = exercises
+            .map { it.copy(name = it.name.trim()) }
+            .filter { it.name.isNotEmpty() }
+
+        if (WorkoutPlanValidator.validate(trimmedCategory, normalizedExercises) != null) {
+            return SavePlanResult.INVALID
         }
-        plannedExerciseDao.deleteByWorkout(workoutId)
-        val exerciseIds = plannedExerciseDao.insertAll(
-            exercises.mapIndexed { index, draft ->
-                PlannedExerciseEntity(workoutId = workoutId, name = draft.name, orderIndex = index)
+
+        return database.withTransaction {
+            val workout = workoutDao.getById(workoutId) ?: return@withTransaction SavePlanResult.LOCKED
+            val historyExists = exerciseSessionDao.countByWorkout(workoutId) > 0
+            if (WorkoutStatus.fromStorage(workout.status) != WorkoutStatus.PLANNED || historyExists) {
+                // The plan owns exercise ids; recreating it cascades into exercise_sessions.
+                // Once a workout has started, editing the plan is forbidden.
+                return@withTransaction SavePlanResult.LOCKED
             }
-        )
-        val setGroups = exercises.flatMapIndexed { exerciseIndex, draft ->
-            draft.setGroups.mapIndexed { groupIndex, group ->
-                PlannedSetGroupEntity(
-                    plannedExerciseId = exerciseIds[exerciseIndex],
-                    orderIndex = groupIndex,
-                    setsCount = group.setsCount,
-                    reps = group.reps,
-                    weight = group.weight
-                )
+
+            workoutDao.updateCategoryName(workoutId, trimmedCategory)
+            categoryDao.ensureExists(trimmedCategory)
+            normalizedExercises.forEach { exerciseCatalogDao.ensureExists(it.name) }
+
+            plannedExerciseDao.deleteByWorkout(workoutId)
+            val exerciseIds = plannedExerciseDao.insertAll(
+                normalizedExercises.mapIndexed { index, draft ->
+                    PlannedExerciseEntity(workoutId = workoutId, name = draft.name, orderIndex = index)
+                }
+            )
+            val setGroups = normalizedExercises.flatMapIndexed { exerciseIndex, draft ->
+                draft.setGroups.mapIndexed { groupIndex, group ->
+                    PlannedSetGroupEntity(
+                        plannedExerciseId = exerciseIds[exerciseIndex],
+                        orderIndex = groupIndex,
+                        setsCount = group.setsCount,
+                        reps = group.reps,
+                        weight = group.weight
+                    )
+                }
             }
+            if (setGroups.isNotEmpty()) plannedSetGroupDao.insertAll(setGroups)
+            SavePlanResult.SUCCESS
         }
-        if (setGroups.isNotEmpty()) plannedSetGroupDao.insertAll(setGroups)
     }
 
-    override suspend fun startWorkout(workoutId: Long) {
-        // Preserve the original startedAt if the workout is already running (e.g. "Продолжить
-        // тренировку") so re-entering the screen doesn't reset the stopwatch.
-        val existingStartedAt = workoutDao.observeById(workoutId).first()?.startedAt
-        workoutDao.start(workoutId, WorkoutStatus.IN_PROGRESS.name, existingStartedAt ?: System.currentTimeMillis())
+    override suspend fun startWorkout(workoutId: Long): StartWorkoutResult {
+        val workout = workoutDao.getById(workoutId) ?: return StartWorkoutResult.NOT_FOUND
+        val status = WorkoutStatus.fromStorage(workout.status)
+        if (status == WorkoutStatus.FINISHED) return StartWorkoutResult.FINISHED
+
+        // Only one workout can be in progress: the foreground timer service handles one id,
+        // and two running stopwatches would fight over the same notification.
+        if (status == WorkoutStatus.PLANNED &&
+            workoutDao.getOtherInProgress(workoutId) != null
+        ) {
+            return StartWorkoutResult.ANOTHER_ACTIVE
+        }
+
+        // Resuming an active workout must keep its original start so the stopwatch does not
+        // jump back to zero when the user re-enters the session screen.
+        val startedAt = if (status == WorkoutStatus.IN_PROGRESS) {
+            workout.startedAt ?: System.currentTimeMillis()
+        } else {
+            System.currentTimeMillis()
+        }
+        return if (workoutDao.start(workoutId, WorkoutStatus.IN_PROGRESS.name, startedAt) > 0) {
+            StartWorkoutResult.STARTED
+        } else {
+            StartWorkoutResult.NOT_FOUND
+        }
+    }
+
+    override suspend fun finishWorkout(workoutId: Long) {
+        database.withTransaction {
+            val workout = workoutDao.getById(workoutId) ?: return@withTransaction
+            if (WorkoutStatus.fromStorage(workout.status) != WorkoutStatus.IN_PROGRESS) {
+                return@withTransaction
+            }
+            val finishedAt = System.currentTimeMillis()
+            // A workout must not stay FINISHED with an exercise still marked "in progress".
+            exerciseSessionDao.finishAllOpen(workoutId, finishedAt)
+            workoutDao.finish(workoutId, WorkoutStatus.FINISHED.name, finishedAt)
+        }
     }
 
     override fun observeExerciseSessions(workoutId: Long): Flow<List<ExerciseSession>> =
@@ -177,40 +259,229 @@ class WorkoutRepositoryImpl(
 
     override suspend fun beginExercise(plannedExerciseId: Long) {
         val draft = progression.beginExercise(plannedExerciseId)
-        exerciseSessionDao.insert(
+        exerciseSessionDao.beginIfNotOpen(
             ExerciseSessionEntity(plannedExerciseId = draft.plannedExerciseId, startedAt = draft.startedAt)
         )
     }
 
     override suspend fun finishExercise(workoutId: Long, plannedExerciseId: Long) {
-        val sessions = exerciseSessionDao.observeByWorkout(workoutId).first().map { it.toDomain() }
-        val open = sessions.first {
-            it.plannedExerciseId == plannedExerciseId && !it.isVoided && it.finishedAt == null
-        }
-        val finished = progression.finishExercise(open)
-        exerciseSessionDao.finish(finished.id, finished.finishedAt!!)
+        // Idempotent: a double tap must not throw NoSuchElementException.
+        val open = exerciseSessionDao.getOpenSession(plannedExerciseId) ?: return
+        val finished = progression.finishExercise(open.toDomain())
+        exerciseSessionDao.finish(finished.id, finished.finishedAt ?: return)
         finishWorkoutIfAllCompleted(workoutId)
     }
 
-    override suspend fun redoExercise(workoutId: Long, plannedExerciseId: Long) {
-        val sessions = exerciseSessionDao.observeByWorkout(workoutId).first().map { it.toDomain() }
-        val target = sessions
-            .filter { it.plannedExerciseId == plannedExerciseId && !it.isVoided && it.finishedAt != null }
-            .maxByOrNull { it.finishedAt!! }
-            ?: error("No completed session to redo for exercise $plannedExerciseId")
-        val currentOpen = sessions.firstOrNull { !it.isVoided && it.finishedAt == null }
-        val result = progression.redoExercise(target, currentOpen)
-        exerciseSessionDao.redo(
-            result.voidedSessionIds,
-            ExerciseSessionEntity(
-                plannedExerciseId = result.newSession.plannedExerciseId,
-                startedAt = result.newSession.startedAt
+    override suspend fun redoExercise(workoutId: Long, plannedExerciseId: Long): Boolean =
+        database.withTransaction {
+            val workout = workoutDao.getById(workoutId) ?: return@withTransaction false
+            if (WorkoutStatus.fromStorage(workout.status) == WorkoutStatus.PLANNED) {
+                return@withTransaction true
+            }
+            val target = exerciseSessionDao.getLatestCompletedSession(plannedExerciseId)
+                ?: return@withTransaction true
+            val currentOpen = exerciseSessionDao.getAnyOpenSession(workoutId)
+            val result = progression.redoExercise(target.toDomain(), currentOpen?.toDomain())
+
+            if (WorkoutStatus.fromStorage(workout.status) == WorkoutStatus.FINISHED) {
+                if (workoutDao.getOtherInProgress(workoutId) != null) {
+                    return@withTransaction false
+                }
+                // Resume the stopwatch at the elapsed time it had when the workout finished,
+                // instead of showing days of wall-clock time for an old workout.
+                val previousElapsed = if (workout.finishedAt != null && workout.startedAt != null) {
+                    (workout.finishedAt - workout.startedAt).coerceAtLeast(0L)
+                } else {
+                    0L
+                }
+                val resumedStartedAt = (result.newSession.startedAt - previousElapsed).coerceAtLeast(0L)
+                workoutDao.reopen(workoutId, WorkoutStatus.IN_PROGRESS.name, resumedStartedAt)
+            }
+
+            exerciseSessionDao.redo(
+                result.voidedSessionIds,
+                ExerciseSessionEntity(
+                    plannedExerciseId = result.newSession.plannedExerciseId,
+                    startedAt = result.newSession.startedAt
+                )
             )
-        )
-        // Redoing an exercise after the workout was auto-finished reopens it; the overall
-        // stopwatch keeps running from its original startedAt, it is never reset here.
-        workoutDao.reopen(workoutId, WorkoutStatus.IN_PROGRESS.name)
+            true
+        }
+
+    override suspend fun exportData(): String = database.withTransaction {
+        val workouts = workoutDao.getAll()
+        val exercises = plannedExerciseDao.getAll()
+        val setGroups = plannedSetGroupDao.getAll()
+        val sessions = exerciseSessionDao.getAll()
+        val categories = categoryDao.getAll()
+        val catalog = exerciseCatalogDao.getAll()
+
+        JSONObject()
+            .put("format", BACKUP_FORMAT)
+            .put("exportedAt", System.currentTimeMillis())
+            .put("categories", JSONArray().apply {
+                categories.forEach { category ->
+                    put(
+                        JSONObject()
+                            .put("id", category.id)
+                            .put("name", category.name)
+                    )
+                }
+            })
+            .put("exerciseCatalog", JSONArray().apply {
+                catalog.forEach { item ->
+                    put(
+                        JSONObject()
+                            .put("id", item.id)
+                            .put("name", item.name)
+                    )
+                }
+            })
+            .put("workouts", JSONArray().apply {
+                workouts.forEach { workout ->
+                    put(
+                        JSONObject()
+                            .put("id", workout.id)
+                            .put("date", workout.date)
+                            .put("categoryName", workout.categoryName)
+                            .put("status", workout.status)
+                            .put("startedAt", workout.startedAt ?: JSONObject.NULL)
+                            .put("finishedAt", workout.finishedAt ?: JSONObject.NULL)
+                    )
+                }
+            })
+            .put("plannedExercises", JSONArray().apply {
+                exercises.forEach { exercise ->
+                    put(
+                        JSONObject()
+                            .put("id", exercise.id)
+                            .put("workoutId", exercise.workoutId)
+                            .put("name", exercise.name)
+                            .put("orderIndex", exercise.orderIndex)
+                    )
+                }
+            })
+            .put("plannedSetGroups", JSONArray().apply {
+                setGroups.forEach { group ->
+                    put(
+                        JSONObject()
+                            .put("id", group.id)
+                            .put("plannedExerciseId", group.plannedExerciseId)
+                            .put("orderIndex", group.orderIndex)
+                            .put("setsCount", group.setsCount)
+                            .put("reps", group.reps)
+                            .put("weight", group.weight)
+                    )
+                }
+            })
+            .put("exerciseSessions", JSONArray().apply {
+                sessions.forEach { session ->
+                    put(
+                        JSONObject()
+                            .put("id", session.id)
+                            .put("plannedExerciseId", session.plannedExerciseId)
+                            .put("startedAt", session.startedAt)
+                            .put("finishedAt", session.finishedAt ?: JSONObject.NULL)
+                            .put("isVoided", session.isVoided)
+                    )
+                }
+            })
+            .toString(2)
     }
+
+    override suspend fun importData(json: String): ImportResult {
+        if (json.length > MAX_BACKUP_CHARS) return ImportResult.INVALID
+        val backup = try {
+            parseBackup(json)
+        } catch (t: Throwable) {
+            return ImportResult.INVALID
+        }
+
+        return try {
+            database.withTransaction {
+                // Deleting workouts cascades into exercises, set groups and sessions.
+                workoutDao.deleteAll()
+                categoryDao.deleteAll()
+                exerciseCatalogDao.deleteAll()
+
+                if (backup.categories.isNotEmpty()) categoryDao.insertAll(backup.categories)
+                if (backup.catalog.isNotEmpty()) exerciseCatalogDao.insertAll(backup.catalog)
+                if (backup.workouts.isNotEmpty()) workoutDao.insertAll(backup.workouts)
+                if (backup.exercises.isNotEmpty()) plannedExerciseDao.insertAll(backup.exercises)
+                if (backup.setGroups.isNotEmpty()) plannedSetGroupDao.insertAll(backup.setGroups)
+                if (backup.sessions.isNotEmpty()) exerciseSessionDao.insertAll(backup.sessions)
+            }
+            ImportResult.SUCCESS
+        } catch (t: Throwable) {
+            // withTransaction rolls the deletes and inserts back.
+            ImportResult.INVALID
+        }
+    }
+
+    private data class Backup(
+        val categories: List<CategoryEntity>,
+        val catalog: List<ExerciseCatalogEntity>,
+        val workouts: List<WorkoutEntity>,
+        val exercises: List<PlannedExerciseEntity>,
+        val setGroups: List<PlannedSetGroupEntity>,
+        val sessions: List<ExerciseSessionEntity>
+    )
+
+    private fun parseBackup(json: String): Backup {
+        val root = JSONObject(json)
+        require(root.getInt("format") == BACKUP_FORMAT) { "Unsupported backup format" }
+
+        val categories = root.optJSONArray("categories").objects().map { item ->
+            CategoryEntity(id = item.getLong("id"), name = item.getString("name"))
+        }
+        val catalog = root.optJSONArray("exerciseCatalog").objects().map { item ->
+            ExerciseCatalogEntity(id = item.getLong("id"), name = item.getString("name"))
+        }
+        val workouts = root.optJSONArray("workouts").objects().map { item ->
+            WorkoutEntity(
+                id = item.getLong("id"),
+                date = item.getLong("date"),
+                categoryName = item.optString("categoryName", ""),
+                status = WorkoutStatus.fromStorage(item.getString("status")).name,
+                startedAt = item.nullableLong("startedAt"),
+                finishedAt = item.nullableLong("finishedAt")
+            )
+        }
+        val exercises = root.optJSONArray("plannedExercises").objects().map { item ->
+            PlannedExerciseEntity(
+                id = item.getLong("id"),
+                workoutId = item.getLong("workoutId"),
+                name = item.getString("name"),
+                orderIndex = item.optInt("orderIndex", 0)
+            )
+        }
+        val setGroups = root.optJSONArray("plannedSetGroups").objects().map { item ->
+            PlannedSetGroupEntity(
+                id = item.getLong("id"),
+                plannedExerciseId = item.getLong("plannedExerciseId"),
+                orderIndex = item.optInt("orderIndex", 0),
+                setsCount = item.getInt("setsCount"),
+                reps = item.getInt("reps"),
+                weight = item.getDouble("weight")
+            )
+        }
+        val sessions = root.optJSONArray("exerciseSessions").objects().map { item ->
+            ExerciseSessionEntity(
+                id = item.getLong("id"),
+                plannedExerciseId = item.getLong("plannedExerciseId"),
+                startedAt = item.getLong("startedAt"),
+                finishedAt = item.nullableLong("finishedAt"),
+                isVoided = item.optBoolean("isVoided", false)
+            )
+        }
+        return Backup(categories, catalog, workouts, exercises, setGroups, sessions)
+    }
+
+    private fun JSONArray?.objects(): List<JSONObject> =
+        if (this == null) emptyList() else (0 until length()).map { getJSONObject(it) }
+
+    private fun JSONObject.nullableLong(key: String): Long? =
+        if (isNull(key)) null else getLong(key)
 
     private suspend fun finishWorkoutIfAllCompleted(workoutId: Long) {
         val exerciseIds = plannedExerciseDao.observeByWorkout(workoutId).first().map { it.id }
@@ -221,7 +492,12 @@ class WorkoutRepositoryImpl(
         val allCompleted = exerciseIds.all { id ->
             progression.statusOf(sessionsByExercise[id].orEmpty()) is ExerciseStatus.Completed
         }
-        if (allCompleted) workoutDao.finish(workoutId, WorkoutStatus.FINISHED.name, System.currentTimeMillis())
+        if (!allCompleted) return
+
+        val workout = workoutDao.getById(workoutId) ?: return
+        if (WorkoutStatus.fromStorage(workout.status) != WorkoutStatus.FINISHED) {
+            workoutDao.finish(workoutId, WorkoutStatus.FINISHED.name, System.currentTimeMillis())
+        }
     }
 
     private fun tickerFlow(periodMs: Long = 1000L): Flow<Unit> = flow {
@@ -235,7 +511,7 @@ class WorkoutRepositoryImpl(
         id = id,
         date = LocalDate.ofEpochDay(date),
         categoryName = categoryName,
-        status = WorkoutStatus.valueOf(status),
+        status = WorkoutStatus.fromStorage(status),
         startedAt = startedAt,
         finishedAt = finishedAt
     )
@@ -267,4 +543,9 @@ class WorkoutRepositoryImpl(
     private fun CategoryEntity.toDomain() = Category(id = id, name = name)
 
     private fun ExerciseCatalogEntity.toDomain() = ExerciseCatalogItem(id = id, name = name)
+
+    private companion object {
+        const val BACKUP_FORMAT = 1
+        const val MAX_BACKUP_CHARS = 50_000_000
+    }
 }

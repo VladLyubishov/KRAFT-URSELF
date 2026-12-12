@@ -11,6 +11,7 @@ class ServiceLocator(context: Context) {
 
     val workoutRepository: WorkoutRepository by lazy {
         WorkoutRepositoryImpl(
+            database = database,
             workoutDao = database.workoutDao(),
             plannedExerciseDao = database.plannedExerciseDao(),
             plannedSetGroupDao = database.plannedSetGroupDao(),

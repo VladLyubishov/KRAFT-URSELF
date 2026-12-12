@@ -5,12 +5,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.nothingtotrain.data.repository.WorkoutRepository
 import com.example.nothingtotrain.domain.model.ExerciseStatus
 import com.example.nothingtotrain.domain.model.PlannedExercise
+import com.example.nothingtotrain.domain.model.WorkoutStatus
 import com.example.nothingtotrain.domain.usecase.ExerciseProgressionUseCase
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 
 data class ExerciseUiItem(
     val exercise: PlannedExercise,
@@ -21,7 +24,15 @@ data class ExerciseUiItem(
 data class WorkoutSessionUiState(
     val items: List<ExerciseUiItem> = emptyList(),
     val elapsedMs: Long = 0L,
-    val allCompleted: Boolean = false
+    val allCompleted: Boolean = false,
+    val workoutStatus: WorkoutStatus? = null,
+    val isBusy: Boolean = false,
+    val errorMessage: String? = null
+)
+
+private data class ActionUiState(
+    val isBusy: Boolean = false,
+    val errorMessage: String? = null
 )
 
 class WorkoutSessionViewModel(
@@ -30,12 +41,15 @@ class WorkoutSessionViewModel(
 ) : ViewModel() {
 
     private val progression = ExerciseProgressionUseCase()
+    private val actionState = MutableStateFlow(ActionUiState())
+    private val actionMutex = Mutex()
 
     val uiState: StateFlow<WorkoutSessionUiState> = combine(
         repository.observePlannedExercises(workoutId),
         repository.observeExerciseSessions(workoutId),
-        repository.observeElapsedMs(workoutId)
-    ) { exercises, sessions, elapsedMs ->
+        repository.observeElapsedMs(workoutId),
+        repository.observeWorkout(workoutId)
+    ) { exercises, sessions, elapsedMs, workout ->
         val ordered = exercises.sortedBy { it.orderIndex }
         val sessionsByExercise = sessions.groupBy { it.plannedExerciseId }
         val currentId = progression.currentExercise(ordered.map { it.id }, sessionsByExercise)
@@ -48,19 +62,62 @@ class WorkoutSessionViewModel(
                 )
             },
             elapsedMs = elapsedMs,
-            allCompleted = currentId == null && ordered.isNotEmpty()
+            allCompleted = currentId == null && ordered.isNotEmpty(),
+            workoutStatus = workout?.status
         )
+    }.combine(actionState) { state, action ->
+        state.copy(isBusy = action.isBusy, errorMessage = action.errorMessage)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WorkoutSessionUiState())
 
     fun beginExercise(plannedExerciseId: Long) {
-        viewModelScope.launch { repository.beginExercise(plannedExerciseId) }
+        if (uiState.value.workoutStatus != WorkoutStatus.IN_PROGRESS) return
+        launchAction("Не удалось начать упражнение.") {
+            repository.beginExercise(plannedExerciseId)
+            null
+        }
     }
 
     fun finishExercise(plannedExerciseId: Long) {
-        viewModelScope.launch { repository.finishExercise(workoutId, plannedExerciseId) }
+        if (uiState.value.workoutStatus != WorkoutStatus.IN_PROGRESS) return
+        launchAction("Не удалось завершить упражнение.") {
+            repository.finishExercise(workoutId, plannedExerciseId)
+            null
+        }
     }
 
     fun redoExercise(plannedExerciseId: Long) {
-        viewModelScope.launch { repository.redoExercise(workoutId, plannedExerciseId) }
+        val status = uiState.value.workoutStatus
+        if (status == null || status == WorkoutStatus.PLANNED) return
+        launchAction("Не удалось повторить упражнение.") {
+            if (repository.redoExercise(workoutId, plannedExerciseId)) {
+                null
+            } else {
+                "Сначала завершите текущую тренировку."
+            }
+        }
+    }
+
+    fun finishWorkout() {
+        if (uiState.value.workoutStatus != WorkoutStatus.IN_PROGRESS) return
+        launchAction("Не удалось завершить тренировку.") {
+            repository.finishWorkout(workoutId)
+            null
+        }
+    }
+
+    private fun launchAction(errorMessage: String, block: suspend () -> String?) {
+        // Serializes actions so a double tap cannot start two DB transitions at once.
+        if (!actionMutex.tryLock()) return
+        actionState.value = ActionUiState(isBusy = true)
+        viewModelScope.launch {
+            try {
+                val specificError = block()
+                actionState.value = ActionUiState(errorMessage = specificError)
+            } catch (t: Throwable) {
+                actionState.value = ActionUiState(errorMessage = errorMessage)
+            } finally {
+                actionMutex.unlock()
+            }
+        }
     }
 }

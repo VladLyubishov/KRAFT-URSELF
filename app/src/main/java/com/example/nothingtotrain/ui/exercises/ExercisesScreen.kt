@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -71,7 +72,12 @@ fun ExercisesScreen(viewModel: ExercisesViewModel) {
                 Text("+ Добавить", color = AmberPrimary)
             }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        state.errorMessage?.let { message ->
+            Text(text = message, style = MaterialTheme.typography.bodySmall, color = RedDanger)
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(8.dp))
 
         if (state.exercises.isEmpty()) {
             Text(
@@ -152,7 +158,10 @@ private fun ExerciseCatalogRow(
                     )
                 )
                 IconButton(onClick = onConfirmEdit) { Text("✓", color = AmberPrimary) }
-                IconButton(onClick = onCancelEdit) { Text("✕") }
+                IconButton(
+                    onClick = onCancelEdit,
+                    modifier = Modifier.semantics { contentDescription = "Отменить переименование" }
+                ) { Text("✕") }
             } else {
                 Text(
                     text = exercise.name.uppercase(),
@@ -160,8 +169,14 @@ private fun ExerciseCatalogRow(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onStartEdit, modifier = Modifier.size(40.dp)) { Text("✎") }
-                IconButton(onClick = onDeleteRequest, modifier = Modifier.size(40.dp)) {
+                IconButton(
+                    onClick = onStartEdit,
+                    modifier = Modifier.semantics { contentDescription = "Переименовать" }
+                ) { Text("✎") }
+                IconButton(
+                    onClick = onDeleteRequest,
+                    modifier = Modifier.semantics { contentDescription = "Удалить" }
+                ) {
                     Text("✕", color = RedDanger)
                 }
             }
